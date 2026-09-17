@@ -28,6 +28,7 @@ USE parse_command_args_MODULE, only: parse_command_args          ! parse command
 USE setup_domain_module, only: setup_domain                      ! initialize the model domain
 USE setup_model_definition_module, only: setup_model_definition  ! setup the FUSE model configuration
 USE alloc_scratch_module, only: init_fuse_work                   ! initialze work structure
+USE read_hydromet_module, only: read_qobs_data
 
 ! model run: external subroutines/functions
 USE get_fparam_module, only: GET_PRE_PARAM, GET_SCE_PARAM ! read parameters from netcdf file
@@ -109,6 +110,11 @@ if(err/=0) stop trim(message)
 
 ! allocate space for work structures that depend on number of states and parameters
 call init_fuse_work(info, work, err, message)
+if(err/=0) stop trim(message)
+
+! read streamflow observations on their native evaluation time axis
+call read_qobs_data(info, info%qobs_time%eval_beg, size(work%obs%q_eval,2), &
+                    work%obs%q_eval, err, message)
 if(err/=0) stop trim(message)
 
 ! ----- set initial counters ------------------------------------------------------------
