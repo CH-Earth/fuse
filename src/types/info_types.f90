@@ -90,6 +90,7 @@ module info_types
    character(len=:), allocatable :: units
    real(wp)       :: jdate_ref = 0._wp
    real(wp), allocatable :: jdate(:)          ! julian day for each forcing record
+   real(wp), allocatable :: jdate_bounds(:,:) ! absolute Julian bounds (2, nt)
 
    real(wp), allocatable :: time_steps(:)     ! time since reference time (transferred to output)
    real(wp), allocatable :: time_bounds(:,:)  ! (2, nt)
@@ -99,6 +100,31 @@ module info_types
  end type time_info
 
  ! -------------------------------------------------------------------------------------
+
+ type :: qobs_time_info
+
+   ! observation axis (global)
+   integer(i4b) :: nt_global = 0
+
+   ! evaluation indices into observation time axis
+   integer(i4b) :: eval_beg = 1
+   integer(i4b) :: eval_end = 1
+
+   ! bookkeeping for observation time axis
+   character(len=:), allocatable :: units
+   real(wp) :: jdate_ref = 0._wp
+   real(wp), allocatable :: jdate(:)
+   real(wp), allocatable :: jdate_bounds(:,:)
+
+   real(wp), allocatable :: time_steps(:)
+   real(wp), allocatable :: time_bounds(:,:)
+
+   real(wp) :: deltim_days
+   logical(lgt) :: aggregate_sim = .false.
+
+ end type qobs_time_info
+
+! -------------------------------------------------------------------------------------
 
  type :: snow_info
    integer(i4b) :: n_bands = 0
@@ -148,6 +174,7 @@ module info_types
    integer(i4b)                  :: ncid_hydromet = -9999  ! NetCDF file ID for hydromet data
 
    character(len=:), allocatable :: time_name          ! name of coordinate variables
+   character(len=:), allocatable :: qobs_time_name     ! name of q_obs time coordinate
    character(len=:), allocatable :: latitude_name      ! name of coordinate variables
    character(len=:), allocatable :: longitude_name     ! name of coordinate variables
    
@@ -289,6 +316,7 @@ module info_types
    type(mpi_info)   :: mpi
    type(space_info) :: space
    type(time_info)  :: time
+   type(qobs_time_info) :: qobs_time
    type(snow_info)  :: snow
    type(mizu_info)  :: mrout
    type(topo_info)  :: ntopo

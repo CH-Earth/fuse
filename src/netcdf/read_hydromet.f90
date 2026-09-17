@@ -212,8 +212,8 @@ contains
 
   ! input
   type(fuse_info),   intent(in)           :: info        ! info data structure that holds spatial indices
-  integer(i4b),      intent(in)           :: itim_start  ! index of model time step - start of the period to extract
-  integer(i4b),      intent(in)           :: numtim      ! number of model time steps to extract
+  integer(i4b),      intent(in)           :: itim_start  ! index of q_obs time step - start of the period to extract
+  integer(i4b),      intent(in)           :: numtim      ! number of q_obs time steps to extract
 
   ! output
   real(wp),          intent(out)          :: qobs(:,:)   ! data array that holds qobs (nq, nt)

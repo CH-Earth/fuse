@@ -24,6 +24,7 @@ CONTAINS
     integer(i4b) :: ib
     integer(i4b) :: nBands, nState, nPar
     integer(i4b) :: nq, nt
+    integer(i4b) :: nt_qobs_eval, nt_model_eval
     logical(lgt) :: redo
 
     ierr=0; message="init_fuse_work/"
@@ -35,13 +36,17 @@ CONTAINS
     nq = info%space%nobs
     nt = info%time%nt_window
 
+    nt_qobs_eval  = info%qobs_time%eval_end - info%qobs_time%eval_beg + 1
+    nt_model_eval = info%time%eval_end - info%time%eval_beg + 1
+
     if (nq /= 1) then
       message=trim(message)//'WIP: restrict to nq=1'
       ierr=20; return
     endif
 
     ! check if there is a need to reallocate
-    redo = needs_realloc_work(work, nBands, nState, nPar, NPAR_SNOW)
+    redo = needs_realloc_work(work, nBands, nState, nPar, NPAR_SNOW, &
+                              nq, nt, nt_qobs_eval, nt_model_eval)
     if (.not. redo) return
 
     ! if need to reallocate, then need to free up space
@@ -91,6 +96,18 @@ CONTAINS
     allocate(work%obs%q(nq,nt), stat=ierr)
     if(ierr/=0) then
       message=trim(message)//"cannot allocate work%obs%q"
+      return
+    endif
+
+    allocate(work%obs%q_eval(nq,nt_qobs_eval), stat=ierr)
+    if(ierr/=0) then
+      message=trim(message)//"cannot allocate work%obs%q_eval"
+      return
+    endif
+
+    allocate(work%obs%qsim_eval(nt_model_eval), stat=ierr)
+    if(ierr/=0) then
+      message=trim(message)//"cannot allocate work%obs%qsim_eval"
       return
     endif
 
@@ -145,6 +162,23 @@ CONTAINS
       call note_fail("adj%dL_dPar", istat)
     endif
 
+    ! ---- observation arrays ----
+
+    if (allocated(work%obs%q)) then
+      deallocate(work%obs%q, stat=istat)
+      call note_fail("obs%q", istat)
+    endif
+
+    if (allocated(work%obs%q_eval)) then
+      deallocate(work%obs%q_eval, stat=istat)
+      call note_fail("obs%q_eval", istat)
+    endif
+
+    if (allocated(work%obs%qsim_eval)) then
+      deallocate(work%obs%qsim_eval, stat=istat)
+      call note_fail("obs%qsim_eval", istat)
+    endif
+
     ! ---- elevation band structures ----
     if (allocated(work%snow%sbands)) then
 
@@ -183,10 +217,12 @@ CONTAINS
   ! -------------------------------------------------------------------------------------------------------------------
 
   ! Private: decide if we need to free+reallocate work arrays
-  logical(lgt) function needs_realloc_work(work, nBands, nState, nPar, nParSnow) result(redo)
+  logical(lgt) function needs_realloc_work(work, nBands, nState, nPar, nParSnow, &
+                                           nq, nt, nt_qobs_eval, nt_model_eval) result(redo)
 
     type(fuse_work), intent(in) :: work
     integer(i4b),    intent(in) :: nBands, nState, nPar, nParSnow
+    integer(i4b),    intent(in) :: nq, nt, nt_qobs_eval, nt_model_eval
 
     integer(i4b) :: ib
 
@@ -199,13 +235,28 @@ CONTAINS
     endif
 
     ! Must be allocated if we claim initialized
-    if (.not. allocated(work%obs%q))       then; redo=.true.; return; endif
-    if (.not. allocated(work%adj%df_dS))   then; redo=.true.; return; endif
-    if (.not. allocated(work%adj%df_dPar)) then; redo=.true.; return; endif
-    if (.not. allocated(work%adj%dL_dPar)) then; redo=.true.; return; endif
-    if (.not. allocated(work%snow%sbands)) then; redo=.true.; return; endif
+    if (.not. allocated(work%obs%q))         then; redo=.true.; return; endif
+    if (.not. allocated(work%obs%q_eval))    then; redo=.true.; return; endif
+    if (.not. allocated(work%obs%qsim_eval)) then; redo=.true.; return; endif
+    if (.not. allocated(work%adj%df_dS))     then; redo=.true.; return; endif
+    if (.not. allocated(work%adj%df_dPar))   then; redo=.true.; return; endif
+    if (.not. allocated(work%adj%dL_dPar))   then; redo=.true.; return; endif
+    if (.not. allocated(work%snow%sbands))   then; redo=.true.; return; endif
 
     ! Size checks
+
+    if (size(work%obs%q,1) /= nq .or. size(work%obs%q,2) /= nt) then
+      redo=.true.; return
+    endif
+
+    if (size(work%obs%q_eval,1) /= nq .or. size(work%obs%q_eval,2) /= nt_qobs_eval) then
+      redo=.true.; return
+    endif
+
+    if (size(work%obs%qsim_eval) /= nt_model_eval) then
+      redo=.true.; return
+    endif
+
     if (size(work%adj%df_dS)   /= nState) then; redo=.true.; return; endif
     if (size(work%adj%df_dPar) /= nPar)   then; redo=.true.; return; endif
     if (size(work%adj%dL_dPar) /= nPar)   then; redo=.true.; return; endif

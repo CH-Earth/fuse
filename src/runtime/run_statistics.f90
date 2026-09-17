@@ -6,9 +6,6 @@ module run_statistics
   use domain_types,only: domain_data
 
   use fuse_globaldata, only: isPrint
-  use fuse_globaldata, only: do_mizuRoute
-
-  use globalData, only: length_conv,time_conv ! mizuRoute shim
 
   implicit none
   private
@@ -40,7 +37,6 @@ contains
   ! FUSE modules
   USE metrics                                           ! available metrics and transformations
   USE multiforce, only: NA_VALUE                        ! model forcing structure (temporally constant)
-  USE multiforce, only: sim_beg, eval_beg, eval_end     ! model forcing structure (temporally constant)
 
   IMPLICIT NONE
 
@@ -53,8 +49,11 @@ contains
   character(*)     , intent(out)         :: message
 
   ! internal
-  INTEGER(I4B)                           :: I           ! looping
   INTEGER(I4B)                           :: NS          ! number of samples
+  INTEGER(I4B)                           :: iModel      ! index on model time axis
+  INTEGER(I4B)                           :: iModelEval  ! index in model evaluation array
+  INTEGER(I4B)                           :: iQobs       ! index on q_obs time axis
+  INTEGER(I4B)                           :: iSample     ! index in evaluation sample
   REAL(WP), DIMENSION(:), ALLOCATABLE    :: QOBS        ! observed runoff - whole time series
   REAL(WP), DIMENSION(:), ALLOCATABLE    :: QOBS_AVAIL  ! observed runoff - only time steps with QOBS available
   INTEGER(I4B)                           :: NUM_AVAIL   ! number of time steps with QOBS available
@@ -74,12 +73,12 @@ contains
   REAL(WP)                               :: SS_RAW      ! sum of squared differences in observed - simulated
   REAL(WP)                               :: SS_LOG      ! sum of squared differences in LOG observed - LOG simulated
   REAL(WP)                               :: NO_ZERO     ! avoid divide by zero
-  integer(i4b)                           :: iSeg        ! index of stream segment
-  integer(i4b)                           :: iSpat1      ! index of the 1st spatial dimension
-  integer(i4b)                           :: iSpat2      ! index of the 2nd spatial dimension
-  integer(i4b)                           :: ixStart     ! start index for statistics
-  integer(i4b)                           :: ixEnd       ! end index for statistics
-  real(wp)                               :: upsarea     ! upstream area (m2)
+  REAL(WP)                               :: tolerance   ! tolerance for time-bound comparisons
+  REAL(WP)                               :: obs_start   ! start of current q_obs interval
+  REAL(WP)                               :: obs_end     ! end of current q_obs interval
+  REAL(WP)                               :: obs_duration ! duration of current q_obs interval
+  REAL(WP)                               :: model_duration ! accumulated duration of selected model intervals
+  REAL(WP)                               :: qsim_sum    ! duration-weighted simulated streamflow
   character(len=256)                     :: cmessage    ! error message of downwind routine
 
   ierr = 0
@@ -88,52 +87,121 @@ contains
   ! ---------------------------------------------------------------------------------------
   ! (1) PRELIMINARIES
   ! ---------------------------------------------------------------------------------------
-  ! define sample size
-  NS =  eval_end-eval_beg+1
-  
+
+  ! define sample size on the native q_obs evaluation axis
+  NS = size(work%obs%q_eval,2)
+
   ! allocate space for observed and simulated runoff
   ALLOCATE(QOBS(NS),QOBS_MASK(NS),QSIM(NS),STAT=IERR)
+
   if (ierr /= 0)then
     message=trim(message)//'PROBLEM ALLOCATING SPACE'
     return
   endif
- 
-  ! define start/end indices
-  ! note that sim_beg, eval_beg, sim_end, eval_end are all with respect to julian_day_input
-  ixStart = eval_beg-sim_beg+1
-  ixEnd   = eval_end-sim_beg+1
 
-  ! ---- extract SIM for evaluation period ------------------------------------------------
+  ! extract observed streamflow on its native evaluation axis
+  QOBS(:) = work%obs%q_eval(1,:)
 
-  if ( do_mizuRoute ) then
+  ! use the same tolerance as the time-axis alignment checks
+  tolerance = 1000._wp * epsilon(1._wp) * &
+              max(1._wp, maxval(abs(info%time%jdate_bounds)), &
+                           maxval(abs(info%qobs_time%jdate_bounds)))
 
-    upsarea    = domain%reach%totArea(info%ntopo%ixSegOut)
+  ! start from the first model interval in the evaluation period
+  iModel = info%time%eval_beg
 
-    QSIM(1:NS) = domain%river_network%method(1)%streamflow( &
-                 info%ntopo%ixSegOut, ixStart:ixEnd)     &
-                 / (time_conv * length_conv * upsarea)
+  if (.not. info%qobs_time%aggregate_sim) then
 
-  ! no routing -- compute average weighted by overlap area
+    ! direct comparison when model and q_obs have the same temporal resolution
+    do iSample = 1, NS
+
+      iQobs = info%qobs_time%eval_beg + iSample - 1 ! index on complete q_obs axis
+
+      ! find the model interval matching the current q_obs interval
+      do while (iModel <= info%time%eval_end)
+
+        if (abs(info%time%jdate_bounds(1,iModel) - &
+                info%qobs_time%jdate_bounds(1,iQobs)) <= tolerance .and. &
+            abs(info%time%jdate_bounds(2,iModel) - &
+                info%qobs_time%jdate_bounds(2,iQobs)) <= tolerance) exit
+
+        iModel = iModel + 1
+
+      enddo
+
+      if (iModel > info%time%eval_end) then
+        message=trim(message)//'unable to match q_obs interval to model evaluation interval'
+        ierr=10; return
+      endif
+
+      iModelEval = iModel - info%time%eval_beg + 1 ! index in persistent evaluation array
+      QSIM(iSample) = work%obs%qsim_eval(iModelEval)
+
+      iModel = iModel + 1
+
+    enddo
+
   else
 
-    QSIM(:) = 0._wp
+    ! aggregate simulated streamflow to the native q_obs intervals
+    do iSample = 1, NS
 
-    do iSpat2 = 1, size(domain%route,2)
-      do iSpat1 = 1, size(domain%route,1)
-        QSIM(1:NS) = QSIM(1:NS)  + domain%olap_area(iSpat1,iSpat2) * &
-                                   domain%route(iSpat1,iSpat2,ixStart:ixEnd)%Q_ROUTED
-      end do 
-    end do
-    
-    QSIM(:) = QSIM(:) / sum(domain%olap_area)
- 
+      iQobs = info%qobs_time%eval_beg + iSample - 1 ! index on complete q_obs axis
+      obs_start = info%qobs_time%jdate_bounds(1,iQobs)
+      obs_end   = info%qobs_time%jdate_bounds(2,iQobs)
+      obs_duration = obs_end - obs_start
+
+      ! skip model intervals ending before the current q_obs interval
+      do while (iModel <= info%time%eval_end)
+
+        if (info%time%jdate_bounds(2,iModel) > obs_start + tolerance) exit
+        iModel = iModel + 1
+
+      enddo
+
+      if (iModel > info%time%eval_end .or. &
+          abs(info%time%jdate_bounds(1,iModel) - obs_start) > tolerance) then
+        message=trim(message)//'unable to find start of q_obs interval on model time axis'
+        ierr=10; return
+      endif
+
+      qsim_sum = 0._wp
+      model_duration = 0._wp
+
+      ! accumulate complete model intervals within the current q_obs interval
+      do while (iModel <= info%time%eval_end)
+
+        if (info%time%jdate_bounds(1,iModel) >= obs_end - tolerance) exit
+
+        if (info%time%jdate_bounds(2,iModel) > obs_end + tolerance) then
+          message=trim(message)//'model interval extends beyond q_obs interval'
+          ierr=10; return
+        endif
+
+        iModelEval = iModel - info%time%eval_beg + 1 ! index in persistent evaluation array
+
+        qsim_sum = qsim_sum + work%obs%qsim_eval(iModelEval) * &
+                    (info%time%jdate_bounds(2,iModel) - info%time%jdate_bounds(1,iModel))
+
+        model_duration = model_duration + &
+                         (info%time%jdate_bounds(2,iModel) - info%time%jdate_bounds(1,iModel))
+
+        iModel = iModel + 1
+
+      enddo
+
+      ! selected model intervals must cover the complete q_obs interval
+      if (abs(model_duration - obs_duration) > tolerance) then
+        message=trim(message)//'model intervals do not completely cover q_obs interval'
+        ierr=10; return
+      endif
+
+      QSIM(iSample) = qsim_sum / obs_duration
+
+    enddo
+
   endif
 
-  ! ---------------------------------------------------------------------------------------
-  
-  ! currently assuming one observation (checked earlier)
-  QOBS(:) = work%obs%q(1, ixStart:ixEnd) 
-  
   ! check for missing QOBS values
   QOBS_MASK = QOBS.ne.REAL(NA_VALUE, KIND(WP)) ! find the time steps for which QOBS is available
   NUM_AVAIL = COUNT(QOBS_MASK) ! number of time steps for which QOBS is available
