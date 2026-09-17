@@ -323,10 +323,10 @@ module time_windows_module
     if(ierr/=0) then; message=trim(message)//"allocate(jdate) failed"; return; endif
     jdate = jref + time_steps * scale_to_days
 
-    ! define the forcing timestep length in days
+    ! define the timestep length in days
     if (size(jdate) < 2) then
       ierr = 1
-      message = trim(message)//"at least two forcing time steps are required"
+      message = trim(message)//"at least two time steps are required"
       return
     endif
 
@@ -334,14 +334,14 @@ module time_windows_module
 
     if (deltim_days <= 0._wp) then
       ierr = 1
-      message = trim(message)//"forcing time step must be positive"
+      message = trim(message)//"time step must be positive"
       return
     endif
 
     ! Allow for floating-point round-off in converted time coordinates
     tolerance = epsilon(deltim_days) * 100._wp
 
-    ! Verify that the forcing time axis is increasing and regularly spaced.
+    ! Verify that the time axis is increasing and regularly spaced.
     if (do_timeCheck) then
 
       do i = 1, size(time_steps)
@@ -350,13 +350,13 @@ module time_windows_module
 
         if (dt_current <= 0._wp) then
           ierr = 1
-          message = trim(message)//"forcing time axis must be strictly increasing"
+          message = trim(message)//"time axis must be strictly increasing"
           return
         endif
 
         if (abs(dt_current - deltim_days) > tolerance) then
           ierr = 1
-          message = trim(message)//"forcing time steps are not equally spaced"
+          message = trim(message)//"time steps are not equally spaced"
           return
         endif
 
