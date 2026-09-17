@@ -29,6 +29,7 @@ module time_windows_module
     ! ----- read forcing time axis ------------------------------------------------------
 
     call read_time_axis(ncid,                         &
+                        info%files%time_name,         &
                         info%time%time_steps,         &
                         info%time%time_bounds,        &
                         units_local, nt, ierr, cmessage)
@@ -133,13 +134,14 @@ module time_windows_module
 
   ! ----- helper: read time axis from NetCDF --------------------------------------------
 
-  subroutine read_time_axis(ncid, time_steps, time_bounds, units, nt, ierr, message)
+  subroutine read_time_axis(ncid, time_name, time_steps, time_bounds, units, nt, ierr, message)
 
     use netcdf
 
     implicit none
 
     integer(i4b),          intent(in)  :: ncid
+    character(len=*),      intent(in)  :: time_name
     real(wp), allocatable, intent(out) :: time_steps(:)
     real(wp), allocatable, intent(out) :: time_bounds(:,:)
     character(len=*),      intent(out) :: units
@@ -156,9 +158,10 @@ module time_windows_module
 
     ! time dimension info
 
-    ierr = nf90_inq_varid(ncid, "time", varid)
+    ierr = nf90_inq_varid(ncid, trim(time_name), varid)
     if(ierr/=nf90_noerr) then
-      message=trim(message)//"cannot find time variable"; return
+      message=trim(message)//"cannot find time variable '"//trim(time_name)//"'"
+      return
     endif
 
     ierr = nf90_inquire_variable(ncid, varid, dimids=dimids)
