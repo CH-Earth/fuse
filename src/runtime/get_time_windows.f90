@@ -304,8 +304,11 @@ module time_windows_module
     integer(i4b)       :: bnd_ndims
     integer(i4b)       :: bnd_dimids(2)
     integer(i4b)       :: bnd_dimlen(2)
+    integer(i4b)       :: att_status
     integer(i4b)       :: i
     character(len=256) :: bounds_name
+    character(len=1024):: bounds_units
+    character(len=1024):: cmessage
     real(wp), allocatable :: bounds_tmp(:,:)
 
 
@@ -345,19 +348,30 @@ module time_windows_module
     if(ierr/=0) then
       message=trim(message)//"allocate(time_bounds) failed"; return
     endif
-   
+
     ! time bounds
 
     ierr = nf90_get_att(ncid, varid, "bounds", bounds_name)
     if(ierr/=nf90_noerr) then
       message=trim(message)//"time variable must define a bounds attribute"; return
     endif
-   
+
     ierr = nf90_inq_varid(ncid, trim(bounds_name), bnd_varid)
     if(ierr/=nf90_noerr) then
       message=trim(message)//"cannot find time bounds variable"; return
     endif
-   
+
+    ! time bounds use the coordinate units unless explicitly defined otherwise
+    att_status = nf90_get_att(ncid, bnd_varid, "units", bounds_units)
+
+    if(att_status == nf90_enotatt) then
+      bounds_units = trim(units)
+    else if(att_status /= nf90_noerr) then
+      ierr = att_status
+      message=trim(message)//"cannot read time bounds units attribute"
+      return
+    endif
+
     ! Determine the dimension order of the bounds variable.
     ierr = nf90_inquire_variable(ncid, bnd_varid, ndims=bnd_ndims)
     if(ierr/=nf90_noerr) then
@@ -413,10 +427,112 @@ module time_windows_module
 
     endif
 
+    ! convert bounds to the same units and reference time as the time coordinate
+    call convert_time_bounds_units(time_bounds, trim(bounds_units), trim(units), &
+                                   ierr, cmessage)
+    if(ierr/=0) then
+      message=trim(message)//trim(cmessage)
+      return
+    endif
+
     ! FUSE convention: time is the midpoint of the interval
     time_steps = 0.5_wp * (time_bounds(1,:) + time_bounds(2,:))
 
   end subroutine read_time_axis
+
+  ! -------------------------------------------------------------------------------------
+  ! -------------------------------------------------------------------------------------
+
+  ! ----- helper: convert time bounds to coordinate units -------------------------------
+
+  subroutine convert_time_bounds_units(time_bounds, bounds_units, time_units, ierr, message)
+
+    real(wp), intent(inout) :: time_bounds(:,:)
+    character(len=*), intent(in) :: bounds_units
+    character(len=*), intent(in) :: time_units
+    integer(i4b), intent(out) :: ierr
+    character(*), intent(out) :: message
+
+    real(wp) :: bounds_ref
+    real(wp) :: time_ref
+    real(wp) :: bounds_scale
+    real(wp) :: time_scale
+    character(len=1024) :: cmessage
+
+    ierr = 0
+    message = "convert_time_bounds_units/"
+
+    ! convert both reference dates to absolute Julian days
+    call time_reference_julian(trim(bounds_units), bounds_ref, ierr, cmessage)
+    if(ierr/=0) then; message=trim(message)//trim(cmessage); return; endif
+
+    call time_reference_julian(trim(time_units), time_ref, ierr, cmessage)
+    if(ierr/=0) then; message=trim(message)//trim(cmessage); return; endif
+
+    ! determine scaling factors from coordinate units to days
+    bounds_scale = time_units_to_days(bounds_units, ierr, cmessage)
+    if(ierr/=0) then; message=trim(message)//trim(cmessage); return; endif
+
+    time_scale = time_units_to_days(time_units, ierr, cmessage)
+    if(ierr/=0) then; message=trim(message)//trim(cmessage); return; endif
+
+    ! express bounds using the same reference time and units as the time coordinate
+    time_bounds = ((bounds_ref - time_ref) + time_bounds * bounds_scale) / time_scale
+
+  end subroutine convert_time_bounds_units
+
+  ! -------------------------------------------------------------------------------------
+  ! -------------------------------------------------------------------------------------
+
+  ! ----- helper: extract absolute reference time from CF units --------------------------
+
+  subroutine time_reference_julian(units, jref, ierr, message)
+
+    character(len=*), intent(in) :: units
+    real(wp), intent(out) :: jref
+    integer(i4b), intent(out) :: ierr
+    character(*), intent(out) :: message
+
+    character(len=1024) :: ref_date
+    character(len=1024) :: units_lower
+    character(len=1024) :: cmessage
+    integer(i4b) :: iy, im, id, ih
+    integer(i4b) :: p
+
+    ierr = 0
+    message = "time_reference_julian/"
+
+    units_lower = tolower_str(trim(units))
+    p = index(units_lower, "since")
+
+    if(p == 0) then
+      ierr = 1
+      message=trim(message)//"time units must contain 'since'"
+      return
+    endif
+
+    ! isolate reference date from the units string
+    ref_date = adjustl(units(p+5:))
+
+    ! accept ISO-8601 T separator
+    if(len_trim(ref_date) >= 11) then
+      if(ref_date(11:11) == "T" .or. ref_date(11:11) == "t") ref_date(11:11) = " "
+    endif
+
+    ! date_extractor expects an explicit time component
+    if(index(trim(ref_date), " ") == 0) then
+      ref_date = trim(ref_date)//" 00:00:00"
+    endif
+
+    call date_extractor(trim(ref_date), iy, im, id, ih)
+    call juldayss(iy, im, id, ih, jref, ierr, cmessage)
+
+    if(ierr/=0) then
+      message=trim(message)//trim(cmessage)
+      return
+    endif
+
+  end subroutine time_reference_julian
 
   ! -------------------------------------------------------------------------------------
   ! -------------------------------------------------------------------------------------
@@ -482,7 +598,8 @@ module time_windows_module
     endif
 
     ! Allow for floating-point round-off in converted time coordinates
-    tolerance = epsilon(deltim_days) * 100._wp
+    tolerance = 1000._wp * epsilon(1._wp) * &
+                max(1._wp, maxval(abs(time_bounds)) * scale_to_days)
 
     ! Verify that the time axis is increasing and regularly spaced.
     if (do_timeCheck) then
@@ -650,6 +767,7 @@ module time_windows_module
     real(wp) :: aligned_bound
 
     integer(i4b) :: i
+    integer(i4b) :: iModel
 
     ierr = 0
     message = "map_qobs_eval_window/"
@@ -688,8 +806,18 @@ module time_windows_module
     ! Every selected q_obs interval must be composed of complete model intervals.
     do i = qobs_eval_beg, qobs_eval_end
 
+      ! Check the lower q_obs bound against the corresponding stored model bound.
       offset = (qobs_bounds(1,i) - eval_start) / dt_model
-      aligned_bound = eval_start + real(nint(offset),wp) * dt_model
+      iModel = model_eval_beg + nint(offset)
+
+      if (iModel < model_eval_beg .or. iModel > model_eval_end) then
+        ierr = 1
+        message = trim(message)// &
+                  "q_obs interval boundaries fall outside model evaluation window"
+        return
+      endif
+
+      aligned_bound = model_bounds(1,iModel)
 
       if (abs(qobs_bounds(1,i) - aligned_bound) > tolerance) then
         ierr = 1
@@ -698,8 +826,18 @@ module time_windows_module
         return
       endif
 
+      ! Check the upper q_obs bound against the corresponding stored model bound.
       offset = (qobs_bounds(2,i) - eval_start) / dt_model
-      aligned_bound = eval_start + real(nint(offset),wp) * dt_model
+      iModel = model_eval_beg + nint(offset) - 1
+
+      if (iModel < model_eval_beg .or. iModel > model_eval_end) then
+        ierr = 1
+        message = trim(message)// &
+                  "q_obs interval boundaries fall outside model evaluation window"
+        return
+      endif
+
+      aligned_bound = model_bounds(2,iModel)
 
       if (abs(qobs_bounds(2,i) - aligned_bound) > tolerance) then
         ierr = 1

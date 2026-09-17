@@ -49,8 +49,11 @@ contains
   character(*)     , intent(out)         :: message
 
   ! internal
-  INTEGER(I4B)                           :: I           ! looping
   INTEGER(I4B)                           :: NS          ! number of samples
+  INTEGER(I4B)                           :: iModel      ! index on model time axis
+  INTEGER(I4B)                           :: iModelEval  ! index in model evaluation array
+  INTEGER(I4B)                           :: iQobs       ! index on q_obs time axis
+  INTEGER(I4B)                           :: iSample     ! index in evaluation sample
   REAL(WP), DIMENSION(:), ALLOCATABLE    :: QOBS        ! observed runoff - whole time series
   REAL(WP), DIMENSION(:), ALLOCATABLE    :: QOBS_AVAIL  ! observed runoff - only time steps with QOBS available
   INTEGER(I4B)                           :: NUM_AVAIL   ! number of time steps with QOBS available
@@ -70,6 +73,12 @@ contains
   REAL(WP)                               :: SS_RAW      ! sum of squared differences in observed - simulated
   REAL(WP)                               :: SS_LOG      ! sum of squared differences in LOG observed - LOG simulated
   REAL(WP)                               :: NO_ZERO     ! avoid divide by zero
+  REAL(WP)                               :: tolerance   ! tolerance for time-bound comparisons
+  REAL(WP)                               :: obs_start   ! start of current q_obs interval
+  REAL(WP)                               :: obs_end     ! end of current q_obs interval
+  REAL(WP)                               :: obs_duration ! duration of current q_obs interval
+  REAL(WP)                               :: model_duration ! accumulated duration of selected model intervals
+  REAL(WP)                               :: qsim_sum    ! duration-weighted simulated streamflow
   character(len=256)                     :: cmessage    ! error message of downwind routine
 
   ierr = 0
@@ -79,20 +88,8 @@ contains
   ! (1) PRELIMINARIES
   ! ---------------------------------------------------------------------------------------
 
-  ! temporal aggregation of simulated streamflow is not yet implemented
-  if (info%qobs_time%aggregate_sim) then
-    message=trim(message)//'streamflow time aggregation not yet implemented'
-    ierr=10; return
-  endif
-
   ! define sample size on the native q_obs evaluation axis
   NS = size(work%obs%q_eval,2)
-
-  ! same-resolution simulations and observations must have matching lengths
-  if (size(work%obs%qsim_eval) /= NS) then
-    message=trim(message)//'model and q_obs evaluation periods have different lengths'
-    ierr=10; return
-  endif
 
   ! allocate space for observed and simulated runoff
   ALLOCATE(QOBS(NS),QOBS_MASK(NS),QSIM(NS),STAT=IERR)
@@ -102,9 +99,108 @@ contains
     return
   endif
 
-  ! extract observed and simulated streamflow for evaluation period
+  ! extract observed streamflow on its native evaluation axis
   QOBS(:) = work%obs%q_eval(1,:)
-  QSIM(:) = work%obs%qsim_eval(:)
+
+  ! use the same tolerance as the time-axis alignment checks
+  tolerance = 1000._wp * epsilon(1._wp) * &
+              max(1._wp, maxval(abs(info%time%jdate_bounds)), &
+                           maxval(abs(info%qobs_time%jdate_bounds)))
+
+  ! start from the first model interval in the evaluation period
+  iModel = info%time%eval_beg
+
+  if (.not. info%qobs_time%aggregate_sim) then
+
+    ! direct comparison when model and q_obs have the same temporal resolution
+    do iSample = 1, NS
+
+      iQobs = info%qobs_time%eval_beg + iSample - 1 ! index on complete q_obs axis
+
+      ! find the model interval matching the current q_obs interval
+      do while (iModel <= info%time%eval_end)
+
+        if (abs(info%time%jdate_bounds(1,iModel) - &
+                info%qobs_time%jdate_bounds(1,iQobs)) <= tolerance .and. &
+            abs(info%time%jdate_bounds(2,iModel) - &
+                info%qobs_time%jdate_bounds(2,iQobs)) <= tolerance) exit
+
+        iModel = iModel + 1
+
+      enddo
+
+      if (iModel > info%time%eval_end) then
+        message=trim(message)//'unable to match q_obs interval to model evaluation interval'
+        ierr=10; return
+      endif
+
+      iModelEval = iModel - info%time%eval_beg + 1 ! index in persistent evaluation array
+      QSIM(iSample) = work%obs%qsim_eval(iModelEval)
+
+      iModel = iModel + 1
+
+    enddo
+
+  else
+
+    ! aggregate simulated streamflow to the native q_obs intervals
+    do iSample = 1, NS
+
+      iQobs = info%qobs_time%eval_beg + iSample - 1 ! index on complete q_obs axis
+      obs_start = info%qobs_time%jdate_bounds(1,iQobs)
+      obs_end   = info%qobs_time%jdate_bounds(2,iQobs)
+      obs_duration = obs_end - obs_start
+
+      ! skip model intervals ending before the current q_obs interval
+      do while (iModel <= info%time%eval_end)
+
+        if (info%time%jdate_bounds(2,iModel) > obs_start + tolerance) exit
+        iModel = iModel + 1
+
+      enddo
+
+      if (iModel > info%time%eval_end .or. &
+          abs(info%time%jdate_bounds(1,iModel) - obs_start) > tolerance) then
+        message=trim(message)//'unable to find start of q_obs interval on model time axis'
+        ierr=10; return
+      endif
+
+      qsim_sum = 0._wp
+      model_duration = 0._wp
+
+      ! accumulate complete model intervals within the current q_obs interval
+      do while (iModel <= info%time%eval_end)
+
+        if (info%time%jdate_bounds(1,iModel) >= obs_end - tolerance) exit
+
+        if (info%time%jdate_bounds(2,iModel) > obs_end + tolerance) then
+          message=trim(message)//'model interval extends beyond q_obs interval'
+          ierr=10; return
+        endif
+
+        iModelEval = iModel - info%time%eval_beg + 1 ! index in persistent evaluation array
+
+        qsim_sum = qsim_sum + work%obs%qsim_eval(iModelEval) * &
+                    (info%time%jdate_bounds(2,iModel) - info%time%jdate_bounds(1,iModel))
+
+        model_duration = model_duration + &
+                         (info%time%jdate_bounds(2,iModel) - info%time%jdate_bounds(1,iModel))
+
+        iModel = iModel + 1
+
+      enddo
+
+      ! selected model intervals must cover the complete q_obs interval
+      if (abs(model_duration - obs_duration) > tolerance) then
+        message=trim(message)//'model intervals do not completely cover q_obs interval'
+        ierr=10; return
+      endif
+
+      QSIM(iSample) = qsim_sum / obs_duration
+
+    enddo
+
+  endif
 
   ! check for missing QOBS values
   QOBS_MASK = QOBS.ne.REAL(NA_VALUE, KIND(WP)) ! find the time steps for which QOBS is available
