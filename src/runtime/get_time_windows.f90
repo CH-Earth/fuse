@@ -38,6 +38,14 @@ module time_windows_module
     info%time%nt_global = nt
     info%time%units     = trim(units_local)
 
+    ! ----- identify q_obs time coordinate -----------------------------------------------
+
+    call get_variable_time_name(ncid,                        &
+                                info%files%qobs_name,        &
+                                info%files%qobs_time_name,   &
+                                ierr, cmessage)
+    if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
+
     ! ----- build julian-day axis -------------------------------------------------------
 
     call build_julian_axis(info%time%time_steps,      &
@@ -131,6 +139,67 @@ module time_windows_module
   ! ----- helper routines ---------------------------------------------------------------
   ! -------------------------------------------------------------------------------------
   ! -------------------------------------------------------------------------------------
+
+  ! ----- helper: identify time coordinate used by a NetCDF variable --------------------
+
+  subroutine get_variable_time_name(ncid, var_name, time_name, ierr, message)
+
+    use netcdf
+
+    implicit none
+
+    integer(i4b),          intent(in)  :: ncid
+    character(len=*),      intent(in)  :: var_name
+    character(len=:), allocatable, intent(out) :: time_name
+    integer(i4b),          intent(out) :: ierr
+    character(*),          intent(out) :: message
+
+    integer(i4b) :: varid
+    integer(i4b) :: ndims
+    integer(i4b) :: dimids(2)
+    character(len=NF90_MAX_NAME) :: dim_name
+
+    ierr = 0
+    message = "get_variable_time_name/"
+
+    ! get variable ID
+    ierr = nf90_inq_varid(ncid, trim(var_name), varid)
+    if (ierr /= nf90_noerr) then
+      message = trim(message)//"cannot find variable '"//trim(var_name)//"'"
+      return
+    endif
+
+    ! q_obs is expected to have dimensions (nobs, time)
+    ierr = nf90_inquire_variable(ncid, varid, ndims=ndims)
+    if (ierr /= nf90_noerr) then
+      message = trim(message)//trim(nf90_strerror(ierr))
+      return
+    endif
+
+    if (ndims /= 2) then
+      ierr = 1
+      message = trim(message)//"variable '"//trim(var_name)//"' must have two dimensions"
+      return
+    endif
+
+    ! get dimension IDs now that the expected rank has been confirmed
+    ierr = nf90_inquire_variable(ncid, varid, dimids=dimids)
+    if (ierr /= nf90_noerr) then
+      message = trim(message)//trim(nf90_strerror(ierr))
+      return
+    endif
+
+    ! second dimension is the q_obs time dimension
+    ierr = nf90_inquire_dimension(ncid, dimids(2), name=dim_name)
+    if (ierr /= nf90_noerr) then
+      message = trim(message)//trim(nf90_strerror(ierr))
+      return
+    endif
+
+    time_name = trim(dim_name)
+
+  end subroutine get_variable_time_name
+
 
   ! ----- helper: read time axis from NetCDF --------------------------------------------
 

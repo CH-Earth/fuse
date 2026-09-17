@@ -148,6 +148,7 @@ module info_types
    integer(i4b)                  :: ncid_hydromet = -9999  ! NetCDF file ID for hydromet data
 
    character(len=:), allocatable :: time_name          ! name of coordinate variables
+   character(len=:), allocatable :: qobs_time_name     ! name of q_obs time coordinate
    character(len=:), allocatable :: latitude_name      ! name of coordinate variables
    character(len=:), allocatable :: longitude_name     ! name of coordinate variables
    
