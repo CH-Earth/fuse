@@ -425,6 +425,7 @@ module time_windows_module
     real(wp) :: scale_to_days
 
     real(wp) :: dt_current
+    real(wp) :: gap_current
     real(wp) :: tolerance
     integer(i4b) :: i
     logical(lgt), parameter :: do_timeCheck = .true.
@@ -480,6 +481,18 @@ module time_windows_module
           ierr = 1
           message = trim(message)//"time steps are not equally spaced"
           return
+        endif
+
+        if (i < size(time_steps)) then
+
+          gap_current = (time_bounds(1,i+1) - time_bounds(2,i)) * scale_to_days
+
+          if (abs(gap_current) > tolerance) then
+            ierr = 1
+            message = trim(message)//"time intervals are not contiguous"
+            return
+          endif
+
         endif
 
       enddo
