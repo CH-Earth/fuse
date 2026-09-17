@@ -19,8 +19,8 @@ module time_windows_module
     integer(i4b),      intent(out)   :: ierr
     character(*),      intent(out)   :: message
 
-    integer(i4b) :: nt
-    character(len=1024) :: units_local
+    integer(i4b) :: nt, nt_qobs
+    character(len=1024) :: units_local, units_qobs
     integer(i4b) :: ios
     character(len=1024) :: cmessage
 
@@ -46,6 +46,18 @@ module time_windows_module
                                 ierr, cmessage)
     if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
 
+    ! ----- read q_obs time axis --------------------------------------------------------
+
+    call read_time_axis(ncid,                              &
+                        info%files%qobs_time_name,         &
+                        info%qobs_time%time_steps,         &
+                        info%qobs_time%time_bounds,        &
+                        units_qobs, nt_qobs, ierr, cmessage)
+    if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
+
+    info%qobs_time%nt_global = nt_qobs
+    info%qobs_time%units     = trim(units_qobs)
+
     ! ----- build julian-day axis -------------------------------------------------------
 
     call build_julian_axis(info%time%time_steps,      &
@@ -54,6 +66,17 @@ module time_windows_module
                            info%time%jdate_ref,       &
                            info%time%jdate,           &
                            info%time%deltim_days,     &
+                           ierr, cmessage)
+    if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
+
+    ! ----- build q_obs julian-day axis -------------------------------------------------
+
+    call build_julian_axis(info%qobs_time%time_steps,      &
+                           info%qobs_time%time_bounds,     &
+                           trim(units_qobs),               &
+                           info%qobs_time%jdate_ref,       &
+                           info%qobs_time%jdate,           &
+                           info%qobs_time%deltim_days,     &
                            ierr, cmessage)
     if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
 
