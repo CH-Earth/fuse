@@ -90,6 +90,7 @@ module info_types
    character(len=:), allocatable :: units
    real(wp)       :: jdate_ref = 0._wp
    real(wp), allocatable :: jdate(:)          ! julian day for each forcing record
+   real(wp), allocatable :: jdate_bounds(:,:) ! absolute Julian bounds (2, nt)
 
    real(wp), allocatable :: time_steps(:)     ! time since reference time (transferred to output)
    real(wp), allocatable :: time_bounds(:,:)  ! (2, nt)
@@ -109,6 +110,8 @@ module info_types
    character(len=:), allocatable :: units
    real(wp) :: jdate_ref = 0._wp
    real(wp), allocatable :: jdate(:)
+   real(wp), allocatable :: jdate_bounds(:,:)
+
    real(wp), allocatable :: time_steps(:)
    real(wp), allocatable :: time_bounds(:,:)
 

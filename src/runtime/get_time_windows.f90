@@ -65,6 +65,7 @@ module time_windows_module
                            trim(units_local),         &
                            info%time%jdate_ref,       &
                            info%time%jdate,           &
+                           info%time%jdate_bounds,    &
                            info%time%deltim_days,     &
                            ierr, cmessage)
     if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
@@ -76,6 +77,7 @@ module time_windows_module
                            trim(units_qobs),               &
                            info%qobs_time%jdate_ref,       &
                            info%qobs_time%jdate,           &
+                           info%qobs_time%jdate_bounds,    &
                            info%qobs_time%deltim_days,     &
                            ierr, cmessage)
     if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
@@ -409,13 +411,15 @@ module time_windows_module
 
   ! ----- helper: build julian axis -----------------------------------------------------
 
-  subroutine build_julian_axis(time_steps, time_bounds, units, jref, jdate, deltim_days, ierr, message)
+  subroutine build_julian_axis(time_steps, time_bounds, units, jref, jdate, &
+                               jdate_bounds, deltim_days, ierr, message)
 
     real(wp), intent(in) :: time_steps(:)
     real(wp), intent(in) :: time_bounds(:,:)
     character(len=*), intent(in) :: units
     real(wp), intent(out) :: jref
     real(wp), allocatable, intent(out) :: jdate(:)
+    real(wp), allocatable, intent(out) :: jdate_bounds(:,:)
     real(wp), intent(out)     :: deltim_days
     integer(i4b), intent(out) :: ierr
     character(*), intent(out) :: message
@@ -445,6 +449,10 @@ module time_windows_module
     allocate(jdate(size(time_steps)), stat=ierr)
     if(ierr/=0) then; message=trim(message)//"allocate(jdate) failed"; return; endif
     jdate = jref + time_steps * scale_to_days
+
+    allocate(jdate_bounds(2,size(time_steps)), stat=ierr)
+    if(ierr/=0) then; message=trim(message)//"allocate(jdate_bounds) failed"; return; endif
+    jdate_bounds = jref + time_bounds * scale_to_days
 
     ! define the timestep length in days
     if (size(jdate) < 2) then
