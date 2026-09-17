@@ -106,6 +106,10 @@ module info_types
    ! observation axis (global)
    integer(i4b) :: nt_global = 0
 
+   ! evaluation indices into observation time axis
+   integer(i4b) :: eval_beg = 1
+   integer(i4b) :: eval_end = 1
+
    ! bookkeeping for observation time axis
    character(len=:), allocatable :: units
    real(wp) :: jdate_ref = 0._wp

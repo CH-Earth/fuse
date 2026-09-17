@@ -107,6 +107,18 @@ module time_windows_module
     call validate_windows(info%time, ierr, cmessage)
     if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
 
+    ! ----- map evaluation window onto q_obs time axis ----------------------------------
+
+    call map_qobs_eval_window(info%time%jdate_bounds,       &
+                              info%time%eval_beg,           &
+                              info%time%eval_end,           &
+                              info%qobs_time%jdate_bounds,  &
+                              info%qobs_time%eval_beg,      &
+                              info%qobs_time%eval_end,      &
+                              ierr, cmessage)
+
+    if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
+
     ! ----- derive simulation length ----------------------------------------------------
 
     info%time%nt_sim = info%time%sim_end - info%time%sim_beg + 1
@@ -610,6 +622,95 @@ module time_windows_module
 
   end subroutine map_dates_to_indices
 
+
+  ! -------------------------------------------------------------------------------------
+  ! -------------------------------------------------------------------------------------
+
+  ! ----- helper: map model evaluation window onto q_obs axis ---------------------------
+
+  subroutine map_qobs_eval_window(model_bounds, model_eval_beg, model_eval_end, &
+                                  qobs_bounds, qobs_eval_beg, qobs_eval_end,    &
+                                  ierr, message)
+
+    real(wp), intent(in) :: model_bounds(:,:)
+    integer(i4b), intent(in) :: model_eval_beg
+    integer(i4b), intent(in) :: model_eval_end
+    real(wp), intent(in) :: qobs_bounds(:,:)
+
+    integer(i4b), intent(out) :: qobs_eval_beg
+    integer(i4b), intent(out) :: qobs_eval_end
+    integer(i4b), intent(out) :: ierr
+    character(*), intent(out) :: message
+
+    real(wp) :: eval_start
+    real(wp) :: eval_end
+    real(wp) :: dt_model
+    real(wp) :: tolerance
+    real(wp) :: offset
+    real(wp) :: aligned_bound
+
+    integer(i4b) :: i
+
+    ierr = 0
+    message = "map_qobs_eval_window/"
+
+    eval_start = model_bounds(1,model_eval_beg)
+    eval_end   = model_bounds(2,model_eval_end)
+
+    dt_model = model_bounds(2,model_eval_beg) - model_bounds(1,model_eval_beg)
+
+    tolerance = 1000._wp * epsilon(1._wp) * &
+                max(1._wp, maxval(abs(model_bounds)), maxval(abs(qobs_bounds)))
+
+    ! Find complete q_obs intervals contained in the model evaluation window.
+    qobs_eval_beg = 0
+    qobs_eval_end = 0
+
+    do i = 1, size(qobs_bounds,2)
+
+      if (qobs_bounds(1,i) >= eval_start - tolerance .and. &
+          qobs_bounds(2,i) <= eval_end   + tolerance) then
+
+        if (qobs_eval_beg == 0) qobs_eval_beg = i
+        qobs_eval_end = i
+
+      endif
+
+    enddo
+
+    if (qobs_eval_beg == 0) then
+      ierr = 1
+      message = trim(message)// &
+                "no complete q_obs intervals within evaluation window"
+      return
+    endif
+
+    ! Every selected q_obs interval must be composed of complete model intervals.
+    do i = qobs_eval_beg, qobs_eval_end
+
+      offset = (qobs_bounds(1,i) - eval_start) / dt_model
+      aligned_bound = eval_start + real(nint(offset),wp) * dt_model
+
+      if (abs(qobs_bounds(1,i) - aligned_bound) > tolerance) then
+        ierr = 1
+        message = trim(message)// &
+                  "q_obs interval boundaries do not align with model time-step boundaries"
+        return
+      endif
+
+      offset = (qobs_bounds(2,i) - eval_start) / dt_model
+      aligned_bound = eval_start + real(nint(offset),wp) * dt_model
+
+      if (abs(qobs_bounds(2,i) - aligned_bound) > tolerance) then
+        ierr = 1
+        message = trim(message)// &
+                  "q_obs interval boundaries do not align with model time-step boundaries"
+        return
+      endif
+
+    enddo
+
+  end subroutine map_qobs_eval_window
 
   ! -------------------------------------------------------------------------------------
   ! -------------------------------------------------------------------------------------
