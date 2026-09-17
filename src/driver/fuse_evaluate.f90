@@ -232,6 +232,7 @@ MODULE fuse_evaluate_module
   use multiforce,             only: nspat1, nspat2, DELTIM, sim_beg, sim_end, numtim_sub
   
   use time_utils,             only: caldatss
+  use globalData,             only: length_conv, time_conv  ! mizuRoute unit conversions
   use read_hydromet_module,   only: read_met_data
   use read_hydromet_module,   only: read_qobs_data
   use put_output_module,      only: put_output
@@ -256,9 +257,12 @@ MODULE fuse_evaluate_module
   integer(i4b) :: chunk_len         ! # data windows in the sub-period
   integer(i4b) :: chunk_start_in    ! start-of-chunk index in the input file
   integer(i4b) :: chunk_start_sim   ! start-of-chunk index in the simulation
+  integer(i4b) :: eval_idx          ! index in persistent model evaluation series
 
   ! locals
   real(wp)     :: dt_sub, dt_full
+  real(wp)     :: qsim_step                 ! simulated streamflow for current model time step
+  real(wp)     :: upsarea                   ! upstream area at outlet (m2)
   integer(i4b) :: iSpat1, iSpat2, iBands
   character(len=256) :: cmessage  
 
@@ -285,6 +289,9 @@ MODULE fuse_evaluate_module
 
   ! initialise time indices for whole simulation and subperiod
   sub_idx = 1 ! index in data subset
+
+  ! initialize persistent simulated streamflow over evaluation period
+  work%obs%qsim_eval(:) = 0._wp
 
   ! ----- loop through chunks of data ---------------------------------------------------------------------------------
 
@@ -374,6 +381,38 @@ MODULE fuse_evaluate_module
           return
         endif
       
+      endif
+
+      ! save simulated streamflow over the evaluation period
+      if (in_idx >= info%time%eval_beg .and. in_idx <= info%time%eval_end) then
+
+        eval_idx = in_idx - info%time%eval_beg + 1 ! index in evaluation-period array
+
+        if (do_mizuRoute) then
+
+          ! convert outlet streamflow from m3/s to mm/day
+          upsarea = domain%reach%totArea(info%ntopo%ixSegOut)
+
+          work%obs%qsim_eval(eval_idx) = &
+            domain%river_network%method(1)%streamflow(info%ntopo%ixSegOut, sub_idx) / &
+            (time_conv * length_conv * upsarea)
+
+        else
+
+          ! spatially aggregate routed runoff over the basin
+          qsim_step = 0._wp
+
+          do iSpat2 = 1, size(domain%route,2)
+            do iSpat1 = 1, size(domain%route,1)
+              qsim_step = qsim_step + domain%olap_area(iSpat1,iSpat2) * &
+                          domain%route(iSpat1,iSpat2,sub_idx)%Q_ROUTED
+            end do
+          end do
+
+          work%obs%qsim_eval(eval_idx) = qsim_step / sum(domain%olap_area)
+
+        endif
+
       endif
 
       ! ---------------------------------------------------------------------------------------------------------------
