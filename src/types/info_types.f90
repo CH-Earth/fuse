@@ -113,6 +113,7 @@ module info_types
    real(wp), allocatable :: time_bounds(:,:)
 
    real(wp) :: deltim_days
+   logical(lgt) :: aggregate_sim = .false.
 
  end type qobs_time_info
 

@@ -80,6 +80,14 @@ module time_windows_module
                            ierr, cmessage)
     if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
 
+    ! ----- classify q_obs temporal resolution ------------------------------------------
+
+    call classify_qobs_timestep(info%time%deltim_days,        &
+                                info%qobs_time%deltim_days,   &
+                                info%qobs_time%aggregate_sim, &
+                                ierr, cmessage)
+    if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
+
     ! ----- compute indices for sim/eval windows ----------------------------------------
 
     ! simulation indices
@@ -223,6 +231,42 @@ module time_windows_module
 
   end subroutine get_variable_time_name
 
+  ! ----- helper: classify q_obs temporal resolution -----------------------------------
+
+  subroutine classify_qobs_timestep(dt_model, dt_qobs, aggregate_sim, ierr, message)
+
+    implicit none
+
+    real(wp),     intent(in)  :: dt_model
+    real(wp),     intent(in)  :: dt_qobs
+    logical(lgt), intent(out) :: aggregate_sim
+    integer(i4b), intent(out) :: ierr
+    character(*), intent(out) :: message
+
+    real(wp) :: tolerance
+
+    ierr = 0
+    message = "classify_qobs_timestep/"
+    aggregate_sim = .false.
+
+    ! Allow for floating-point round-off when comparing timestep lengths.
+    tolerance = 1.e-10_wp * max(1._wp, abs(dt_model), abs(dt_qobs))
+
+    if (dt_qobs < dt_model - tolerance) then
+
+      ierr = 1
+      message = trim(message)// &
+                "q_obs time step is finer than model time step; "// &
+                "disaggregation of simulated streamflow is not supported"
+      return
+
+    else if (dt_qobs > dt_model + tolerance) then
+
+      aggregate_sim = .true.
+
+    endif
+
+  end subroutine classify_qobs_timestep
 
   ! ----- helper: read time axis from NetCDF --------------------------------------------
 
