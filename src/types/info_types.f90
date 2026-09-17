@@ -100,6 +100,24 @@ module info_types
 
  ! -------------------------------------------------------------------------------------
 
+ type :: qobs_time_info
+
+   ! observation axis (global)
+   integer(i4b) :: nt_global = 0
+
+   ! bookkeeping for observation time axis
+   character(len=:), allocatable :: units
+   real(wp) :: jdate_ref = 0._wp
+   real(wp), allocatable :: jdate(:)
+   real(wp), allocatable :: time_steps(:)
+   real(wp), allocatable :: time_bounds(:,:)
+
+   real(wp) :: deltim_days
+
+ end type qobs_time_info
+
+! -------------------------------------------------------------------------------------
+
  type :: snow_info
    integer(i4b) :: n_bands = 0
  end type snow_info
@@ -290,6 +308,7 @@ module info_types
    type(mpi_info)   :: mpi
    type(space_info) :: space
    type(time_info)  :: time
+   type(qobs_time_info) :: qobs_time
    type(snow_info)  :: snow
    type(mizu_info)  :: mrout
    type(topo_info)  :: ntopo
