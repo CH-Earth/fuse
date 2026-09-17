@@ -287,7 +287,12 @@ module time_windows_module
 
     integer(i4b)       :: varid, bnd_varid
     integer(i4b)       :: dimids(1)
+    integer(i4b)       :: bnd_ndims
+    integer(i4b)       :: bnd_dimids(2)
+    integer(i4b)       :: bnd_dimlen(2)
+    integer(i4b)       :: i
     character(len=256) :: bounds_name
+    real(wp), allocatable :: bounds_tmp(:,:)
 
 
     ierr=0; message="read_time_axis/"
@@ -339,9 +344,59 @@ module time_windows_module
       message=trim(message)//"cannot find time bounds variable"; return
     endif
    
-    ierr = nf90_get_var(ncid, bnd_varid, time_bounds)
+    ! Determine the dimension order of the bounds variable.
+    ierr = nf90_inquire_variable(ncid, bnd_varid, ndims=bnd_ndims)
     if(ierr/=nf90_noerr) then
-      message=trim(message)//"cannot read time bounds"; return
+      message=trim(message)//trim(nf90_strerror(ierr)); return
+    endif
+
+    if(bnd_ndims /= 2) then
+      ierr = 1
+      message=trim(message)//"time bounds variable must have two dimensions"
+      return
+    endif
+
+    ierr = nf90_inquire_variable(ncid, bnd_varid, dimids=bnd_dimids)
+    if(ierr/=nf90_noerr) then
+      message=trim(message)//trim(nf90_strerror(ierr)); return
+    endif
+
+    do i = 1, 2
+      ierr = nf90_inquire_dimension(ncid, bnd_dimids(i), len=bnd_dimlen(i))
+      if(ierr/=nf90_noerr) then
+        message=trim(message)//trim(nf90_strerror(ierr)); return
+      endif
+    enddo
+
+    if(bnd_dimids(2) == dimids(1) .and. bnd_dimlen(1) == 2 .and. bnd_dimlen(2) == nt) then
+
+      ! NetCDF declaration is (time, bounds); Fortran sees (bounds, time).
+      ierr = nf90_get_var(ncid, bnd_varid, time_bounds)
+      if(ierr/=nf90_noerr) then
+        message=trim(message)//"cannot read time bounds"; return
+      endif
+
+    else if(bnd_dimids(1) == dimids(1) .and. bnd_dimlen(1) == nt .and. bnd_dimlen(2) == 2) then
+
+      ! NetCDF declaration is (bounds, time); Fortran sees (time, bounds).
+      allocate(bounds_tmp(nt,2), stat=ierr)
+      if(ierr/=0) then
+        message=trim(message)//"allocate(bounds_tmp) failed"; return
+      endif
+
+      ierr = nf90_get_var(ncid, bnd_varid, bounds_tmp)
+      if(ierr/=nf90_noerr) then
+        message=trim(message)//"cannot read time bounds"; return
+      endif
+
+      time_bounds = transpose(bounds_tmp)
+
+    else
+
+      ierr = 1
+      message=trim(message)//"time bounds dimensions are incompatible with time coordinate"
+      return
+
     endif
 
     ! FUSE convention: time is the midpoint of the interval
