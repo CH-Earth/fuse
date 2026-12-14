@@ -35,6 +35,14 @@ CHARACTER(*), INTENT(OUT) :: MESSAGE
 
 ! Local variables
 INTEGER(I4B) :: ITER
+INTEGER(I4B), PARAMETER :: N_CHECK = 5
+INTEGER(I4B) :: N_SINCE_CHECK
+REAL(WP), PARAMETER :: MIN_REDUCTION = 0.5_wp
+REAL(WP) :: WIDTH_REF
+REAL(WP) :: WIDTH_NOW
+REAL(WP) :: RESIDUAL_REF
+REAL(WP) :: RESIDUAL_BEST
+LOGICAL(LGT) :: FORCE_BISECTION
 
 REAL(WP) :: S_OLD
 REAL(WP) :: S_NEW
@@ -136,6 +144,11 @@ END IF
 ! ---------------------------------------------------------------------------------------
 IF (.NOT.CONVERGED) THEN
 
+  WIDTH_REF = S_HI - S_LO
+  N_SINCE_CHECK = 0
+  RESIDUAL_REF = HUGE(1._wp)
+  RESIDUAL_BEST = HUGE(1._wp)
+
   DO ITER = 1, NITER_TOTAL
 
     ! Stable evaluation of the logistic function:
@@ -170,13 +183,38 @@ IF (.NOT.CONVERGED) THEN
       S_HI = S_NEW
     END IF
 
+    ! Monitor bracket contraction and residual reduction.
+    ! Force bisection when neither indicator shows sufficient
+    ! progress, even if Newton candidates remain in the bracket.
+    WIDTH_NOW = S_HI - S_LO
+
+    IF (RESIDUAL_REF == HUGE(1._wp)) THEN
+      RESIDUAL_REF = ABS(RESIDUAL)
+    END IF
+
+    RESIDUAL_BEST = MIN(RESIDUAL_BEST, ABS(RESIDUAL))
+    N_SINCE_CHECK = N_SINCE_CHECK + 1
+    FORCE_BISECTION = .FALSE.
+
+    IF (N_SINCE_CHECK >= N_CHECK) THEN
+      IF (WIDTH_NOW > MIN_REDUCTION * WIDTH_REF .AND. &
+          RESIDUAL_BEST > MIN_REDUCTION * RESIDUAL_REF) THEN
+        FORCE_BISECTION = .TRUE.
+      END IF
+      WIDTH_REF = WIDTH_NOW
+      RESIDUAL_REF = RESIDUAL_BEST
+      N_SINCE_CHECK = 0
+    END IF
+
     ! Newton candidate.
     NEWTON_STEP = -RESIDUAL / DRESIDUAL
     S_TRIAL = S_NEW + NEWTON_STEP
 
-    ! Safeguard Newton with bisection.
-    IF (S_TRIAL <= S_LO .OR. S_TRIAL >= S_HI) THEN
-      S_TRIAL = 0.5_wp * (S_LO + S_HI)
+    ! Safeguard Newton with bisection when the candidate
+    ! leaves the bracket or the progress check detects stagnation.
+    IF (FORCE_BISECTION .OR. &
+        S_TRIAL <= S_LO .OR. S_TRIAL >= S_HI) THEN
+      S_TRIAL = S_LO + 0.5_wp * (S_HI - S_LO)
     END IF
 
     IF (ABS(S_TRIAL - S_NEW) <= ERR_ITER_DX) THEN
