@@ -892,6 +892,7 @@ C===============================================================
 C
 C
 C  THIS SUBROUTINE IS FROM "NUMERICAL RECIPES" BY PRESS ET AL.
+      SAVE GSET
       DATA ISET / 0 /
       IF (ISET .EQ. 0) THEN
     1 V1 = (2. * RAN1(IDUM)) - 1.
