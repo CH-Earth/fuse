@@ -898,7 +898,7 @@ C  THIS SUBROUTINE IS FROM "NUMERICAL RECIPES" BY PRESS ET AL.
     1 V1 = (2. * RAN1(IDUM)) - 1.
       V2 = (2. * RAN1(IDUM)) - 1.
       R = (V1 ** 2) + (V2 ** 2)
-      IF (R .GE. 1.) GOTO 1
+      IF (R .GE. 1. .OR. R .LE. 0.) GOTO 1
 
       FAC = SQRT(- ((2. * LOG(R)) / R))
 
