@@ -429,6 +429,7 @@ C
 C
 C====================================================================
       SUBROUTINE CCE(NOPT,NPS,S,SF,BL,BU,XNSTD,ICALL,MAXN,ISEED)
+      USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
 C
 C  ALGORITHM GENERATE A NEW POINT(S) FROM A SUB-COMPLEX
 C
@@ -443,6 +444,8 @@ C    SNEW(.) = NEW POINT GENERATED FROM THE SIMPLEX
 C    STEP(.) = VECTOR FROM WO TO CE
 C
       DIMENSION WO(16),CE(16),SNEW(16),STEP(16)
+      INTEGER NTRY, MAXTRY
+      PARAMETER (MAXTRY = 1000)
 C
 C  EQUIVALENCE OF VARIABLES FOR READABILTY OF CODE
       N = NPS
@@ -487,9 +490,30 @@ C  A NORMAL DISTRIBUTION WITH BEST POINT OF THE SUB-COMPLEX
 C  AS MEAN AND STANDARD DEVIATION OF THE POPULATION AS STD
       IF (IBOUND .EQ. 1) THEN
         DO J = 1, M
+          NTRY = 0
    60     R = GASDEV(ISEED)
+          NTRY = NTRY + 1
           SNEW(J) = S(1,J) + XNSTD(J)*R*(BU(J)-BL(J))
-          IF (SNEW(J) .GT. BU(J) .OR. SNEW(J) .LT. BL(J)) GO TO 60
+C
+          IF (.NOT. IEEE_IS_FINITE(SNEW(J))) THEN
+            IF (NTRY .LT. MAXTRY) GO TO 60
+            WRITE(*,*) 'CCE: Non-finite candidate, parameter ', J
+            ERROR STOP 'CCE: Gaussian sampling failed'
+          END IF
+C
+          IF (SNEW(J) .GT. BU(J) .OR.
+     &      SNEW(J) .LT. BL(J)) THEN
+            IF (NTRY .LT. MAXTRY) GO TO 60
+C
+C  CLIP AFTER EXHAUSTING THE REJECTION SAMPLING LIMIT
+            WRITE(*,*) 'WARNING: CCE rejection limit reached'
+            WRITE(*,*) 'Parameter, evaluations: ', J, ICALL
+            WRITE(*,*) 'Bounds: ', BL(J), BU(J)
+            WRITE(*,*) 'Centre, relative SD: ',
+     &        S(1,J), XNSTD(J)
+            WRITE(*,*) 'Candidate before clipping: ', SNEW(J)
+            SNEW(J) = MAX(BL(J), MIN(BU(J), SNEW(J)))
+          END IF
         END DO
       END IF
 C
@@ -524,9 +548,30 @@ C  IF BOTH REFLECTION AND CONTRACTION FAIL, CHOOSE ANOTHER POINT
 C  ACCORDING TO A NORMAL DISTRIBUTION WITH BEST POINT OF THE SUB-COMPLEX
 C  AS MEAN AND STANDARD DEVIATION OF THE POPULATION AS STD
       DO J = 1, M
+        NTRY = 0
   140   R = GASDEV(ISEED)
+        NTRY = NTRY + 1
         SNEW(J) = S(1,J) + XNSTD(J)*R*(BU(J)-BL(J))
-        IF (SNEW(J) .GT. BU(J) .OR. SNEW(J) .LT. BL(J)) GO TO 140
+C
+        IF (.NOT. IEEE_IS_FINITE(SNEW(J))) THEN
+          IF (NTRY .LT. MAXTRY) GO TO 140
+          WRITE(*,*) 'CCE: Non-finite candidate, parameter ', J
+          ERROR STOP 'CCE: Gaussian sampling failed'
+        END IF
+C
+        IF (SNEW(J) .GT. BU(J) .OR.
+     &    SNEW(J) .LT. BL(J)) THEN
+          IF (NTRY .LT. MAXTRY) GO TO 140
+C
+C  CLIP AFTER EXHAUSTING THE REJECTION SAMPLING LIMIT
+          WRITE(*,*) 'WARNING: CCE rejection limit reached'
+          WRITE(*,*) 'Parameter, evaluations: ', J, ICALL
+          WRITE(*,*) 'Bounds: ', BL(J), BU(J)
+          WRITE(*,*) 'Centre, relative SD: ',
+     &      S(1,J), XNSTD(J)
+          WRITE(*,*) 'Candidate before clipping: ', SNEW(J)
+          SNEW(J) = MAX(BL(J), MIN(BU(J), SNEW(J)))
+        END IF
       END DO
 C
 C  COMPUTE THE FUNCTION VALUE AT THE RANDOM POINT
