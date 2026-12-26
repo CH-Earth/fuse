@@ -1,0 +1,81 @@
+# FUSE forward regression tests in R
+
+The R scripts run the unmodified serial Fortran executables. The only R package dependencies are ncdf4 and jsonlite. The 36 experiment definitions in cases.json are unchanged from the Stage 1 distribution. Read the technical report in FUSE_stage1_report.md for the original baseline, scientific rationale and known discrepancies. Use the commands below for this version.
+
+## First run on a Mac
+
+From the root of the feature branch, install any missing R packages and initialize the FUSE dependencies.
+
+```bash
+cd ~/models/fuse
+Rscript -e 'p <- setdiff(c("ncdf4","jsonlite"), rownames(installed.packages())); if (length(p)) install.packages(p, repos="https://cloud.r-project.org")'
+git submodule update --init --recursive
+export FUSE_REG="$HOME/data/fuse/regression"
+mkdir -p "$FUSE_REG/runs" "$FUSE_REG/reference/mac"
+run="$FUSE_REG/runs/mac_$(date +%Y%m%d_%H%M%S)"
+Rscript test/regression/run.R "$run" --build --compare "$FUSE_REG/reference/linux"
+cat "$run/status.csv"
+Rscript test/regression/analyze.R "$run"
+open "$run-report/diagnostics.pdf"
+```
+
+The build calls make -C build all. Use a configured Fortran build environment with make, CMake, gfortran, NetCDF C and Fortran and HDF5. Omit --build when bin/fuse.exe is already current. Build messages go to modern/build.log or legacy/build.log. A build error can occur before status.csv exists. Use serial builds. The repository checkout must include the CAN_05BB001 lumped fixture and the original settings files.
+
+## Test modes
+
+- The default runs anchor, power, linear, bypass and pulse. Each modern case runs twice in a separate working directory. These repeat comparisons are always strict. Every output directory must be new.
+- --full selects all 36 cases. There are 32 completed modern daily records and four known output failures in the original distribution. One of those 32 records demonstrates a shared snow defect.
+- --legacy PATH adds 31 historical pairs in the full run. Use a separate checkout pinned to 3df37245c30a9ec7227d92b7ff33242ab937f862. The script does not fetch, check out, commit or push. Check the actual revisions in build.json. The archived modern commit is cd927835450192d2f1849c66f3abf95ced2dc6a3. Check git diff --stat cd92783 HEAD before attributing a difference to compiler or platform.
+- --compare DIR reports numeric differences against the named archive as DIFF. These differences do not fail the command. Changed cases, input series, time axes, configuration files, variable inventories, masks and failed repeat checks are errors. The archive must contain all requested cases and implementations.
+- --reference DIR rejects numerical differences as well. Use it with a reviewed R baseline from the same machine and toolchain. Only one comparison option can be used. Omit both to generate a candidate without an external reference.
+- PASS means the applicable checks passed. FAIL is unexpected and the runner exits nonzero. XFAIL identifies the exact phase-threshold loss, the direct swe_tot output stop or the known final-chunk-only output. A change in these failure signatures requires review. An empty errors.json does not mean all physical checks passed.
+
+## Full baseline and subsequent tests
+
+```bash
+cd ~/models/fuse
+export FUSE_REG="$HOME/data/fuse/regression"
+candidate="$FUSE_REG/runs/full_$(date +%Y%m%d_%H%M%S)"
+Rscript test/regression/run.R "$candidate" --full --build \
+  --legacy "$HOME/models/fuse-legacy" --compare "$FUSE_REG/reference/linux"
+Rscript test/regression/analyze.R "$candidate"
+cat "$candidate/errors.json" "$candidate/expected.json"
+find "$candidate" -name differences.csv -print
+```
+
+Review the Git revisions, input settings, repeatability, DIFF rows, physical failures and balances first. If approved, copy the entire candidate to a new named Mac reference. Keep the report next to the reference. Never replace an approved baseline automatically.
+
+```bash
+baseline="$FUSE_REG/reference/mac/$(git rev-parse --short=12 HEAD)-$(date +%Y%m%d_%H%M%S)"
+mkdir -p "$FUSE_REG/reference/mac"
+mkdir "$baseline" && cp -R "$candidate/." "$baseline/"
+Rscript test/regression/run.R "$FUSE_REG/runs/check_$(date +%Y%m%d_%H%M%S)" \
+  --build --reference "$baseline"
+```
+
+Preserve the actual baseline path for later commands. A new code revision should still be tested against the approved earlier directory. Stage only test/regression in Git. Keep the binary outputs outside Git.
+
+## Files and scientific checks
+
+run.R creates an isolated copy of the meteorological and elevation inputs for each execution. It generates settings, runs the model, checks input alignment, physical signs and finite active states and saves the standardized daily vectors in daily.rds. Reconstructing the effective forcing requires the original repository fixture, cases.json and io.R. The two rows of inputs.md5 cover forcing and elevation respectively. Copies of forcing and ordinary band files are removed after execution. The modified phase-test bands, settings, native parameter files, logs, build metadata, session information and incomplete output files are retained.
+
+io.R also reads existing Stage 1 daily.npz files directly, restricted to one-dimensional little-endian float32 or float64 NPY v1 arrays of 180 or 8400 records. No conversion or Python installation is needed. All numeric vectors are compared as R doubles. The reconstructed modern SWE is the weighted sum of 23 band values. Different summation orders can change the last digits even when the Fortran outputs agree. No blanket tolerance is applied. Each differing case gets differences.csv with the index of maximum absolute deviation, values, maximum difference and RMSE.
+
+From the repository root, inspect a run in R using its actual path.
+
+```r
+source("test/regression/io.R")
+archive <- path.expand("~/data/fuse/regression/reference/linux")
+a <- daily(file.path(archive, "modern", "field_anchor"))
+plot(as.Date(a$time, origin="1950-01-01"), a$q_routed, type="l",
+     xlab="Date", ylab="Runoff (mm/day)")
+# For new runs, readRDS(file.path(run, "modern", "anchor", "daily.rds"))
+```
+
+analyze.R RUN [NEW_REPORT_DIRECTORY] creates a separate report, defaulting to RUN-report. It works with both modern-only and paired runs, including the archived Linux directory. It writes diagnostics.pdf, checks.json and applicable CSV tables. Water and land budgets use beginning-of-day stores, hence omit the final flux. Land balance uses the Stage 1 precipitation gradient 1.732 per km. The canopy case lacks all necessary canopy outputs and is excluded from the land budget. The independent gamma check uses the Stage 1 delay of 1.823 days. The field KGE check uses records 731–4413. Revise these diagnostics if adding cases with different timing, gradient or delay. Synthetic observation scores have no physical interpretation.
+
+The full report includes event totals, paired state and flux comparisons, parameter correspondence, time-step refinement and physical checks. The phase test should show 45 mm missing under the original equations. The no-snow pulse should deliver all 45 mm. The report checks bypass identities, matched inputs, shared parameter exports and monotone Euler convergence. The runner and report deliberately distinguish reproduced defects from scientific acceptance.
+
+## Validation of this R port
+
+Tested on Linux with R 4.5.0, the original binaries and Stage 1 Linux archive. All 31 paired cases ran, 32 modern daily records repeated exactly, the four output failure cases reproduced, and the phase-loss test reproduced in both versions. All original exported series matched the archive apart from recomputed modern basin SWE, whose maximum difference was 2.274e-13 mm. An independent strict fast rerun passed. A one-value perturbation in a disposable R baseline failed the strict check and identified q_routed. macOS execution is still to be verified locally.

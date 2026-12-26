@@ -1,0 +1,160 @@
+{
+  "anchor": {
+    "fast": true,
+    "tuple": "tension1_1 tens2pll_2 arno_x_vic perc_f2sat sequential intflwnone rout_gamma temp_index no_intrcep"
+  },
+  "power": {
+    "fast": true,
+    "tuple": "onestate_1 unlimpow_2 arno_x_vic perc_w2sat sequential intflwnone no_routing temp_index no_intrcep"
+  },
+  "linear": {
+    "fast": true,
+    "tuple": "onestate_1 unlimfrc_2 prms_varnt perc_f2sat sequential intflwsome no_routing temp_index no_intrcep"
+  },
+  "sac": {
+    "tuple": "tension1_1 tens2pll_2 prms_varnt perc_lower sequential intflwsome no_routing temp_index no_intrcep"
+  },
+  "vic": {
+    "tuple": "onestate_1 fixedsiz_2 arno_x_vic perc_w2sat rootweight intflwnone no_routing temp_index no_intrcep"
+  },
+  "top": {
+    "tuple": "onestate_1 unlimpow_2 tmdl_param perc_w2sat sequential intflwsome no_routing temp_index no_intrcep"
+  },
+  "prms": {
+    "tuple": "tension2_1 unlimfrc_2 prms_varnt perc_f2sat sequential intflwsome no_routing temp_index no_intrcep"
+  },
+  "bypass": {
+    "tuple": "tension1_1 tens2pll_2 arno_x_vic perc_f2sat sequential intflwnone no_routing temp_index no_intrcep",
+    "fast": true
+  },
+  "canopy": {
+    "tuple": "tension1_1 tens2pll_2 arno_x_vic perc_f2sat sequential intflwnone rout_gamma temp_index gr5h_intrc",
+    "modern": true
+  },
+  "snowoff": {
+    "tuple": "onestate_1 unlimpow_2 arno_x_vic perc_w2sat sequential intflwnone no_routing no_snowmod no_intrcep"
+  },
+  "small": {
+    "tuple": "onestate_1 unlimpow_2 arno_x_vic perc_w2sat sequential intflwnone no_routing temp_index no_intrcep",
+    "params": {
+      "MAXWATR_1": 100,
+      "PERCRTE": 7
+    }
+  },
+  "method0": {
+    "tuple": "onestate_1 unlimpow_2 arno_x_vic perc_w2sat sequential intflwnone no_routing temp_index no_intrcep",
+    "method": 0
+  },
+  "method1": {
+    "tuple": "onestate_1 unlimpow_2 arno_x_vic perc_w2sat sequential intflwnone no_routing temp_index no_intrcep",
+    "method": 1
+  },
+  "method3": {
+    "tuple": "onestate_1 unlimpow_2 arno_x_vic perc_w2sat sequential intflwnone no_routing temp_index no_intrcep",
+    "method": 3
+  },
+  "method4": {
+    "tuple": "onestate_1 unlimpow_2 arno_x_vic perc_w2sat sequential intflwnone no_routing temp_index no_intrcep",
+    "method": 4
+  },
+  "step360": {
+    "tuple": "onestate_1 unlimpow_2 arno_x_vic perc_w2sat sequential intflwnone no_routing temp_index no_intrcep",
+    "minutes": 360
+  },
+  "step90": {
+    "tuple": "onestate_1 unlimpow_2 arno_x_vic perc_w2sat sequential intflwnone no_routing temp_index no_intrcep",
+    "minutes": 90
+  },
+  "step15": {
+    "tuple": "onestate_1 unlimpow_2 arno_x_vic perc_w2sat sequential intflwnone no_routing temp_index no_intrcep",
+    "minutes": 15
+  },
+  "chunk1": {
+    "tuple": "tension1_1 tens2pll_2 arno_x_vic perc_f2sat sequential intflwnone rout_gamma temp_index no_intrcep",
+    "modern": true,
+    "chunk": 1
+  },
+  "chunk7": {
+    "tuple": "tension1_1 tens2pll_2 arno_x_vic perc_f2sat sequential intflwnone rout_gamma temp_index no_intrcep",
+    "modern": true,
+    "chunk": 7
+  },
+  "chunk31": {
+    "tuple": "tension1_1 tens2pll_2 arno_x_vic perc_f2sat sequential intflwnone rout_gamma temp_index no_intrcep",
+    "modern": true,
+    "chunk": 31
+  },
+  "field_anchor": {
+    "tuple": "tension1_1 tens2pll_2 arno_x_vic perc_f2sat sequential intflwnone rout_gamma temp_index no_intrcep",
+    "real": true
+  },
+  "field_power": {
+    "tuple": "onestate_1 unlimpow_2 arno_x_vic perc_w2sat sequential intflwnone no_routing temp_index no_intrcep",
+    "real": true
+  },
+  "field_bypass": {
+    "tuple": "tension1_1 tens2pll_2 arno_x_vic perc_f2sat sequential intflwnone no_routing temp_index no_intrcep",
+    "real": true
+  },
+  "field_prms": {
+    "tuple": "tension2_1 unlimfrc_2 prms_varnt perc_f2sat sequential intflwsome no_routing temp_index no_intrcep",
+    "real": true
+  },
+  "field_vic": {
+    "tuple": "onestate_1 fixedsiz_2 arno_x_vic perc_w2sat rootweight intflwnone no_routing temp_index no_intrcep",
+    "real": true
+  },
+  "field_sac": {
+    "tuple": "tension1_1 tens2pll_2 prms_varnt perc_lower sequential intflwsome no_routing temp_index no_intrcep",
+    "real": true
+  },
+  "field_top": {
+    "tuple": "onestate_1 unlimpow_2 tmdl_param perc_w2sat sequential intflwsome no_routing temp_index no_intrcep",
+    "real": true
+  },
+  "explicit360": {
+    "tuple": "onestate_1 unlimpow_2 arno_x_vic perc_w2sat sequential intflwnone no_routing temp_index no_intrcep",
+    "minutes": 360,
+    "method": 0
+  },
+  "explicit90": {
+    "tuple": "onestate_1 unlimpow_2 arno_x_vic perc_w2sat sequential intflwnone no_routing temp_index no_intrcep",
+    "minutes": 90,
+    "method": 0
+  },
+  "explicit15": {
+    "tuple": "onestate_1 unlimpow_2 arno_x_vic perc_w2sat sequential intflwnone no_routing temp_index no_intrcep",
+    "minutes": 15,
+    "method": 0
+  },
+  "adaptive": {
+    "fast": false,
+    "tuple": "onestate_1 unlimpow_2 arno_x_vic perc_w2sat sequential intflwnone no_routing temp_index no_intrcep",
+    "adaptive": 1,
+    "method": 1
+  },
+  "direct_swe": {
+    "fast": false,
+    "tuple": "tension1_1 tens2pll_2 arno_x_vic perc_f2sat sequential intflwnone rout_gamma temp_index no_intrcep",
+    "modern": true,
+    "direct": true
+  },
+  "dry": {
+    "fast": false,
+    "tuple": "onestate_1 unlimfrc_2 prms_varnt perc_f2sat sequential intflwsome no_routing temp_index no_intrcep",
+    "dry": true
+  },
+  "phase": {
+    "fast": false,
+    "tuple": "onestate_1 unlimpow_2 arno_x_vic perc_w2sat sequential intflwnone no_routing temp_index no_intrcep",
+    "phase": true,
+    "params": {
+      "PXTEMP": 0
+    }
+  },
+  "pulse": {
+    "tuple": "onestate_1 unlimpow_2 arno_x_vic perc_w2sat sequential intflwnone no_routing no_snowmod no_intrcep",
+    "pulse": true,
+    "fast": true
+  }
+}
