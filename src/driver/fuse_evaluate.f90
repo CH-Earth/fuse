@@ -252,12 +252,12 @@ MODULE fuse_evaluate_module
 
   use fuse_globaldata,        only: isPrint
   use multiforce,             only: timDat  ! NOTE: used in legacy codes
-  use multiforce,             only: nspat1, nspat2, DELTIM, sim_beg, sim_end, numtim_sub, NA_VALUE
+  use multiforce,             only: nspat1, nspat2, DELTIM, sim_beg, sim_end, numtim_sub
   
   use time_utils,             only: caldatss
   use globalData,             only: length_conv, time_conv  ! mizuRoute unit conversions
   use read_hydromet_module,   only: read_met_data
-  use read_hydromet_module,   only: read_qobs_data
+  use read_hydromet_module,   only: read_qobs_model_window
   use put_output_module,      only: put_output
 
   use network_routing_module, only: network_routing
@@ -344,22 +344,11 @@ MODULE fuse_evaluate_module
                        domain, ierr, cmessage)
     if (ierr/=0) then; message=trim(message)//trim(cmessage); return; endif
 
-    ! read q_obs on the model time axis only when both resolutions match
-    if (.not. info%qobs_time%aggregate_sim) then
-
-      ! load streamflow observations for desired period into the model-time buffer
-      ! NOTE: qobs replicated across MPI ranks
-
-      call read_qobs_data(info, chunk_start_in, chunk_len, &
-                          work%obs%q(:,1:chunk_len), ierr, cmessage)
-      if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
-
-    else
-
-      ! q_obs has no one-to-one representation on the finer model time axis
-      work%obs%q(:,1:chunk_len) = real(NA_VALUE,wp)
-
-    endif
+    ! Observations on the simulation axis are matched by physical bounds.
+    ! The helper fills unavailable or coarser-resolution observations with NA.
+    call read_qobs_model_window(info, chunk_start_in, chunk_len, &
+                                work%obs%q(:,1:chunk_len), ierr, cmessage)
+    if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
 
     if(isPrint) PRINT *, 'Hydromet data loaded. Running FUSE...'
     

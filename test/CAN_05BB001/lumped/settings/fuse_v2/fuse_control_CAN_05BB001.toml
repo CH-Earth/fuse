@@ -34,9 +34,11 @@ variables = [
 ]
 
 [run_periods]
-date_start_sim  = "1987-01-02"
+# Physical interval boundaries: start inclusive, end exclusive.
+# Preserve the records selected by the historical midpoint-based controls.
+date_start_sim  = "1987-01-01"
 date_end_sim    = "2009-12-31"
-date_start_eval = "1989-01-01"
+date_start_eval = "1988-12-31"
 date_end_eval   = "1999-01-31"
 numtim_sub_str  = "-9999"
 

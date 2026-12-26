@@ -17,6 +17,7 @@ private
 
 public :: read_met_data
 public :: read_qobs_data
+public :: read_qobs_model_window
 public :: read_hydromet_metadata
 
 contains
@@ -236,6 +237,44 @@ contains
 
   ! ---------------------------------------------------------------------------------------
   ! ---------------------------------------------------------------------------------------
+
+  ! Read observations on the simulation time axis for trajectory output.
+  ! Evaluation still reads its own native observation window independently.
+  subroutine read_qobs_model_window(info, model_start, numtim, qobs, ierr, message)
+    use time_windows_module, only: time_boundary_tolerance
+
+    type(fuse_info), intent(in) :: info
+    integer(i4b), intent(in) :: model_start, numtim
+    real(wp), intent(out) :: qobs(:,:)
+    integer(i4b), intent(out) :: ierr
+    character(*), intent(out) :: message
+
+    integer(i4b) :: offset, first, last, qfirst, qlast, ofirst, olast
+    real(wp) :: tolerance
+
+    ierr=0; message="read_qobs_model_window/"
+    qobs=real(NA_VALUE,wp)
+    if(info%qobs_time%aggregate_sim) return
+
+    ! Offset was established by matching actual evaluation interval bounds.
+    ! Clip against the native observation extent; unavailable coverage is
+    ! missing data, not a request to read past the end of the NetCDF variable.
+    offset=info%qobs_time%model_index_offset
+    first=max(model_start,1-offset)
+    last=min(model_start+numtim-1,info%qobs_time%nt_global-offset)
+    if(first>last) return
+    qfirst=first+offset; qlast=last+offset
+
+    ! Guard against drift outside the evaluation window as well.
+    tolerance=time_boundary_tolerance(max(maxval(abs(info%time%jdate_bounds(:,first:last))), &
+                                         maxval(abs(info%qobs_time%jdate_bounds(:,qfirst:qlast)))))
+    if(any(abs(info%time%jdate_bounds(:,first:last)-info%qobs_time%jdate_bounds(:,qfirst:qlast))>tolerance)) then
+      ierr=1; message=trim(message)//"observation and model output interval boundaries do not align"; return
+    endif
+
+    ofirst=first-model_start+1; olast=last-model_start+1
+    call read_qobs_data(info,qfirst,qlast-qfirst+1,qobs(:,ofirst:olast),ierr,message)
+  end subroutine read_qobs_model_window
 
   SUBROUTINE read_qobs_data(info, itim_start, numtim, &
                             qobs, ierr, message)

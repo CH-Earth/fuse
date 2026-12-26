@@ -36,6 +36,7 @@ contains
   USE fuse_fileManager,only: METRIC, TRANSFO            ! metric and transformation requested in the filemanager
   ! FUSE modules
   USE metrics                                           ! available metrics and transformations
+  USE time_windows_module, only: time_boundary_tolerance
   USE multiforce, only: NA_VALUE                        ! model forcing structure (temporally constant)
 
   IMPLICIT NONE
@@ -103,9 +104,8 @@ contains
   QOBS(:) = work%obs%q_eval(1,:)
 
   ! use the same tolerance as the time-axis alignment checks
-  tolerance = 1000._wp * epsilon(1._wp) * &
-              max(1._wp, maxval(abs(info%time%jdate_bounds)), &
-                           maxval(abs(info%qobs_time%jdate_bounds)))
+  tolerance = time_boundary_tolerance(max(maxval(abs(info%time%jdate_bounds)), &
+                                          maxval(abs(info%qobs_time%jdate_bounds))))
 
   ! start from the first model interval in the evaluation period
   iModel = info%time%eval_beg

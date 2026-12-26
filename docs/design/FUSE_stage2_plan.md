@@ -1,12 +1,17 @@
 # Differentiable FUSE v2 — Stage 2: forward-model correctness
 
-**26 December 2026 · Task 2.1 revised numerix selection review checkpoint**
+**26 December 2026 · Task 2.4a review checkpoint**
 
-Status: selector correction implemented and tested locally; no commit or push.
+Status: Stage 1 and Tasks 2.1–2.3 are complete on the fork at
+`9a5560a2e39ab04a0c7b9cc79ff5d58665fd6a19`. Task 2.4a is implemented
+and verified on Linux against that exact revision, with additional successful
+macOS Release build and CTest validation reported by the repository owner.
+Review the uncommitted changes before committing to the fork. No commit or
+push has been performed by the assistant.
 This note distinguishes the user's Stage 2 task numbering from the roadmap
 in design revision 0.2 (where this work is part of Stage 1, forward correctness).
 
-## Provenance
+## Provenance (historical Task 2.1 checkpoint)
 
 - Fork branch `feature/differentiable-v2`, fetched at
   `4e05c3dc13c833fafb21cb3dad920d9d0656433d`. Clean before edits.
@@ -35,7 +40,7 @@ in design revision 0.2 (where this work is part of Stage 1, forward correctness)
 | 2.2b | F02, effective rainfall to work flux in `physics/physics_diff.f90`, `physics_orig/qrainerror.f90`. Depends on 2.1. | Match 45 mm input to 45 mm effective precipitation with unit multiplier/no snow/no canopy, then trace soil and generated flow. Verify zero rain and positive PET, snow path and rainfall correction orders. Interception is currently unsupported in diff mode; do not invent new canopy equations. |
 | 2.3a | Direct SWE metadata and output in `util/metaoutput.f90`, `netcdf/put_output.f90`. | Direct basin area-weighted SWE versus independent band sum; confirm state time/units and rounding. Preserve band variables. |
 | 2.3b | Chunk file lifecycle, offsets and carry in `netcdf/def_output.f90`, `netcdf/put_output.f90`, `driver/fuse_evaluate.f90`. | Full record vs chunks 1, 7, 31 plus partial final chunk and snow/routing history. Check time bounds, state/flux/metric parity separately. Check SCE finalization in a logically separate change; it also involves output handle ownership. |
-| 2.4 | Time/obs interval selection in `runtime/get_time_windows.f90`, hydromet reader, evaluation alignment. | Specify midnight/interval-boundary and inclusive/exclusive semantics first; recommended start-inclusive/end-exclusive physical interval selection with explicit migration of inclusive end-date controls. Daily/subdaily, leap/year boundaries, partial evaluation windows; align actual forcing records and compare equivalent trajectories before accepting changed periods. |
+| 2.4a | **Implemented; Linux and macOS verification passed:** physical simulation and evaluation window selection in `runtime/get_time_windows.f90`, input observation alignment and explicit migration of existing modern controls. | Start-inclusive/end-exclusive physical bounds, rejection of off-grid dates; daily/subdaily, leap/year boundaries, partial observation evaluation windows, offset observation axes and chunk parity. Historical equivalent trajectories and statistics exact. See checkpoint below. |
 | 2.5a | Per-step solver diagnostics in `runtime/ode_int.f90`, `runtime/fuse_solve.f90`, `runtime/run_statistics.f90`, `util/varextract.f90`. | Fixed/adaptive methods, multi-substep and nonlinear cases; per-step counts/aggregate sums and max iterations, chunk parity. Distinguish per-cell and per-interval diagnostics. |
 | 2.5b | F07: original adaptive Euler reads unassigned STATE1_LO. | Reject explicit/implicit Euler with adaptive control before integration; keep other supported combinations unchanged. Stage 2.1 already rejects non-fixed implicit Euler in the differentiable path. |
 | 2.6 | Objective arithmetic in `runtime/metrics.f90` and `runtime/run_statistics.f90`, observation mask and transforms (F09). | Pearson uses consistently normalized sample or population covariance and variance; independent R examples for KGE/KGEP/NSE, transformed and missing series, constant series, exact matches. Explicit invalid scores; fixed-parameter states/fluxes unchanged. |
@@ -287,3 +292,216 @@ remains with the repository owner. A fresh remote query failed TLS
 certificate verification, so the current remote revision was not retrieved.
 The three patches are incremental and their application was checked
 against the saved Task 2.2b source; no commit or push performed here.
+
+
+### Task 2.4a checkpoint — physical simulation and evaluation interval selection
+
+**Decision.** A model or observation interval is represented by its
+NetCDF lower and upper time bounds. A control window is [start, end):
+the first selected model record starts at the requested start and the
+last selected model record ends at the requested end. Internal record
+indices remain 1-based and inclusive. The requested window must be
+nonempty, within forcing coverage and aligned with its actual boundaries.
+Evaluation must be a subset of simulation; spin-up precedes scoring.
+Do not select nearest midpoint records, round a boundary to a timestep,
+or add a row at the exclusive end. The approved output convention is
+unchanged: timestamps at the midpoint, flux/forcing for that interval,
+and state at its start.
+
+**Source provenance and scholarship.** Fresh read-only checkout of
+`martynpclark/fuse`, branch `feature/differentiable-v2`, at full
+`9a5560a2e39ab04a0c7b9cc79ff5d58665fd6a19`; submodules mizuRoute
+`28514dea3fd28a2f820c7ecaa9014f820c1bb220` and toml-f
+`28f4601fe0992ed17a6b97e230a61289f56bcd8e`. The subsequently uploaded
+Stage 2.3 archive exactly matches all 336 tracked regular files in the
+clean checkout (SHA-256 byte comparison, no extra files); the accompanying
+commit and submodule manifests agree. The original staging archive at
+`d076d9864e53ea2addd55be31d21497a8b8e2928` and draft diff were reviewed
+as historical evidence only, not used to build or applied.
+
+The uploaded design revision 0.2 §§3, 7–9 requires equivalent observation
+and forcing periods, explicit warm-up/masks/aggregation and separate
+scientific changes. Clark et al. (2008), §6.1, separates 1979 spin-up from
+1980–1990 calibration and compares model structures under the same protocol.
+Thébault et al. (2026), §§2.5, 3–4, distinguishes calibration and
+evaluation in model selection; period errors can contaminate structural
+comparisons. Ogden et al. (2026), §§2.3–2.4, motivate explicit temporal
+metadata for interoperability and retaining model-specific numerical
+methods. The FUSE refactor draft §4.3 defines the time axis as an explicit
+setup product; the audit §§3, 7–10 and the toy model's `model.R` (states
+saved before advancing) support preserving the trajectory staggering and
+not changing process laws. No derivative, solver, routing, snow, or
+store equation is changed; no design-spec revision is silently synchronized.
+
+**Audit and reproduction.**
+
+| Code path at Stage 2.3 | Finding and verification |
+|---|---|
+| `runtime/get_time_windows.f90`: read/convert bounds, build Julian axes, map dates, validate windows, map observations | Bounds were already authoritative for derived midpoints and output, but date selection used `minloc(abs(jdate - date))` on the midpoints, compared range to first/last midpoints, and permitted start=end. A full-coverage request was rejected, interior requests selected the wrong count/records, off-grid start/end and off-by-minute requests were silently accepted, and an empty window ran one record. |
+| `util/time_utils.f90` / time-window reference conversion | Old date extraction kept only hours, did not validate Gregorian dates, and could ignore malformed suffixes. Use one validated parser for both requested dates and units reference dates, preserving minutes and seconds and eliminating cancellation when converting different epochs. |
+| `driver/setup_domain.f90`, `types/info_types.f90`, `util/alloc_scratch.f90`, `driver/fuse_driver.f90` | Internal inclusive indices, allocation lengths, and reading native selected q_obs are already consistent once setup selects the correct records. Preserve existing structures except the explicitly validated equal-resolution observation offset. |
+| `driver/fuse_evaluate.f90`, `netcdf/read_hydromet.f90` | Forcing chunk offsets and evaluation accumulation are correct; same-resolution observation output used the model input index directly even with a distinct observation extent. A valid offset-axis case reproduced a NetCDF Start+count error on the baseline. Evaluation reads native q_obs indices separately. |
+| `runtime/run_statistics.f90` | Existing evaluation consumes complete aligned observations; same-resolution exact pairing and duration-weighted aggregation of coarser observations are retained. Setup matches stored bounds by ordered traversal rather than a rounded dt-derived index; statistics use the same Julian boundary roundoff tolerance. No metric formula/mask changes. |
+| `netcdf/put_output.f90`, `driver/fuse_evaluate.f90` and `util/varextract.f90` | Outputs slice the selected records' bounds and midpoint labels, beginning-state and interval-flux arrays. The new selector leaves the integration and state-carry conventions unchanged. |
+
+**Implementation.** Window matching checks a unique lower and upper bound
+using eight ULPs of the absolute working-precision Julian representation
+(about 0.32 ms for contemporary dates); matching is not rounding to a
+forcing step. Reject invalid dates, nonempty/range/alignment violations,
+nonfinite or missing bounds, and unsupported declared calendars before
+output definition. A one-record axis is valid because its duration
+comes from bounds. The existing positive, contiguous and regular forcing
+and observation axis requirements remain. Preserve complete contained
+coarse observation intervals and disallow finer-resolution observations.
+For equal resolution, the matched evaluation bounds establish the
+observation/model index offset; a separate reader aligns trajectory
+observations by that offset and verifies the actual bound pairs, with
+missing values outside the observation extent. Coarser observation
+trajectory output remains missing. This is a necessary I/O correctness
+correction, not a change to hydrological equations or the scoring formula.
+The narrow CMake test registration and fixture migration are software/test
+changes. No unrelated refactoring or historical reference rewriting.
+
+**Migration, not reinterpretation.** Old midnight controls on the bundled
+daily data matched the earlier of two equidistant midpoints. Therefore
+the actual historical lower bound was one day before each old start;
+the old end was already the physical exclusive upper bound of the
+selected last interval. This is determined from actual historical
+records, not a universal rule to shift dates or add one day to an end.
+
+| Fixture | Historical simulation controls | Equivalent physical simulation | Historical evaluation controls | Equivalent physical evaluation |
+|---|---|---|---|---|
+| Bundled lumped and distributed field control | 1987-01-02 / 2009-12-31 | [1987-01-01, 2009-12-31), 8400 intervals | 1989-01-01 / 1999-01-31 | [1988-12-31, 1999-01-31), 3683 intervals |
+| Synthetic regression | 1987-01-02 / 1987-06-30 | [1987-01-01, 1987-06-30), 180 intervals | 1987-01-02 / 1987-06-30 | [1987-01-01, 1987-06-30), 180 intervals |
+
+Legacy FUSE v1 configuration and executable, NetCDF forcing and
+observation inputs, `cases.json` definitions, numerical reference
+arrays and legacy phase XFAIL are untouched. The R comparison accepts
+only the three exact known reference start substitutions and two
+documentary control lines. All other control content, time/forcing
+membership, array inventories and values retain strict comparison.
+For any other pre-existing control the owner must recover the actual
+old first and last record bounds independently, including evaluation.
+
+**Verification.** On Linux Debian 13 (x86_64), GNU Fortran 14.2.0,
+CMake 3.31.6, NetCDF C 4.9.3, NetCDF Fortran 4.5.4, R 4.5.0,
+ncdf4 1.23, jsonlite 1.9.1, serial Release and one OpenMP thread.
+A user-local toolchain was extracted from Debian packages; no
+system installation, source changes for compilation, or dependency
+revision changes were required. Both the unmodified and candidate
+modern binaries compiled with CMake Release; the pinned legacy
+`3df37245c30a9ec7227d92b7ff33242ab937f862` binary compiled separately
+with its original Makefile. A fresh native full paired Stage 2.3 run
+was retained as a comparison reference, not promoted or substituted
+for any approved Stage 1 or Stage 2 historical reference.
+
+| Acceptance gate | Result |
+|---|---|
+| New `time_windows.R` on unmodified 9a5560a executable | 3 PASS, 31 FAIL (expected reproduction; invalid/unsupported cases either ran, selected wrong records, or returned wrong diagnostics; missing bounds, gap and finer-observation checks already pass). |
+| New targeted suite on corrected executable | 34 PASS, 0 FAIL plus exact daily evaluation/chunk parity and independent beginning-state assertions. Twenty rejection cases and fourteen successful cases; tests explicitly compare actual selected precipitation, midpoint/bound arrays, aligned observations, complete observation sample count and independent RMSE. |
+| Fast strict paired vs newly captured Stage 2.3 baseline | 15 PASS, 0 FAIL, 0 DIFF. |
+| Full strict paired vs newly captured Stage 2.3 baseline | 102 PASS, 1 historical legacy phase XFAIL, 0 FAIL, 0 DIFF (36 configurations, 72 modern executions including repeats, 31 legacy). |
+| CTest Release | 7/7 passed: version, fast, full, physics_mode, precipitation_phase, precipitation_transfer, time_windows. |
+| Existing focused tests | Physics mode 31 PASS; precipitation phase 4, effective rainfall 4, direct SWE 4, hill-slope chunks 8, network chunks 4, output lifecycle 10 PASS. |
+| Independent exhaustive saved-array comparison | 328 file pairs (206 paired-run daily RDS and parameter NetCDF pairs plus 122 targeted trajectory/RDS/parameter pairs) identical with `num.eq=FALSE`; all saved NetCDF variable and dimension-coordinate arrays compared, ignoring build/provenance attributes. No numeric differences. |
+| Independent regression analysis | Both `analyze.R` runs completed. All numerical CSV tables and checks.json byte-identical, including the known legacy phase failure, water/land closure, routing, parameter equality, and refinement diagnostics. |
+
+**Additional macOS validation (26 December 2026; repository-owner reported).**
+The owner applied the verified Task 2.4a patch on the local
+`feature/differentiable-v2` branch; both `git apply --check` and
+`git apply` completed without errors. CMake Release configuration and
+compilation (`--parallel 4`) succeeded, linking `bin/fuse.exe`. The
+existing `toml-f` CMake compatibility deprecation warning was
+non-blocking and required no source change. The owner then ran
+`ctest --test-dir cmake-build --output-on-failure`:
+
+| CTest test | Result | Elapsed (s) |
+|---|---|---:|
+| version | PASS | 0.37 |
+| fast | PASS | 1.74 |
+| full | PASS | 12.76 |
+| physics_mode | PASS | 1.77 |
+| precipitation_phase | PASS | 0.52 |
+| precipitation_transfer | PASS | 0.53 |
+| time_windows | PASS | 1.58 |
+| Total | 7/7 passed (100%) | 19.28 |
+
+No additional implementation changes were required for this build.
+These results establish successful Release compilation and registered
+test execution on a second operating system. The transcript does not
+identify the compiler or dependency versions, nor independently confirm
+the local HEAD hash or a clean pre-patch tree. The registered fast/full
+CTest invocations do not supply a strict historical reference or legacy
+executable: the exact before/after numerical comparisons reported above
+remain the Linux evidence, not a new macOS strict paired comparison.
+No historical reference is replaced or promoted. With the Linux
+acceptance evidence and the reported macOS tests passing, Task 2.4a
+is ready for repository-owner review and commit; include the newly
+added `test/regression/time_windows.R` when staging the patch.
+
+Two preliminary targeted failures were investigated rather than waived:
+subtracting the large Julian reference dates introduced a 13.4 microsecond
+shift in the half-hour fixture with different bounds units; converting
+reference day and within-day seconds separately removed it (exact
+expected records, bounds within 1e-9 native coordinate units). An
+exact solver-compatibility comparison in the existing differentiable
+path can reject a nominal equal maximum timestep when a day-based
+subdaily bound width is slightly larger through binary roundoff. The
+test now supplies a deliberately larger permitted numerical maximum
+(which does not change the full-interval differentiable solver); no
+solver acceptance change is bundled here. The independent test of
+coarse observations included partial edge intervals and compared the RMSE
+from the complete contained samples. The offset-axis check verifies
+actual output observations, including missing outside coverage.
+
+**Limits and follow-up.** These are modern Gregorian, timezone-free
+dates in the dataset's own time basis (not UTC conversion); unsupported
+calendars, timezone suffixes and pre-Gregorian reference/control dates
+are rejected rather than interpreted incorrectly. Absolute Julian-day
+matching cannot distinguish differences smaller than its roundoff allowance;
+no sub-millisecond timestep support is claimed. Date-only means
+midnight; explicit HH:MM with optional seconds and fractions is accepted.
+Coarser-observation partial edge intervals are not scored; where no
+complete observation interval is present, setup rejects the window.
+One-record windows are valid for selection, but KGE/NSE/statistics with
+one or constant observation remain mathematically degenerate and are
+not certified here (Task 2.6). No change to observation missing-data
+policy, solver diagnostics (known chunk-end broadcast, Task 2.5a),
+adaptive Euler checks (2.5b), objective arithmetic (2.6),
+storage floors or conservation (2.7), or the other open audit findings.
+macOS Release compilation and registered CTest tests are now verified
+by the repository owner as described above. Strict paired numerical
+comparison on macOS, MPI, non-Gregorian calendars, subsecond precision
+beyond the documented tolerance, independent large-domain tests and
+the old external approved reference archives remain unverified.
+The bundled network test is not general distributed correctness.
+The existing Debug trap noted in BUILDING.md has not been corrected.
+Do not claim certified forward physics, derivative correctness or
+calibration validity from these interval-selection tests.
+
+**Review/reproduction commands (from a clean checkout at 9a5560a):**
+
+```bash
+git rev-parse HEAD
+git status --short --branch
+git apply --check /path/to/FUSE_stage2_task2_4a.patch
+git apply /path/to/FUSE_stage2_task2_4a.patch
+cmake -S . -B cmake-build -DCMAKE_BUILD_TYPE=Release
+cmake --build cmake-build --parallel 4
+ctest --test-dir cmake-build --output-on-failure
+Rscript test/regression/time_windows.R /path/to/new/time-test
+Rscript test/regression/run.R /path/to/new/paired-fast \
+  --legacy /path/to/fuse-legacy --reference /path/to/stage23-paired
+Rscript test/regression/run.R /path/to/new/paired-full --full \
+  --legacy /path/to/fuse-legacy --reference /path/to/stage23-paired
+for test in output_swe output_chunks output_network_chunks output_finalize; do
+  Rscript "test/regression/${test}.R" "/path/to/new/${test}"
+done
+```
+
+Use the same-platform reference (the supplied new native Stage 2.3
+evidence is a candidate reference only); use `--compare` for cross-platform
+diagnostics and retain historical Stage 1 references. Review the known
+unresolved issues before starting subsequent tasks. No commit, push,
+upstream change or reference promotion was performed. Subsequent pushes,
+if explicitly requested by the owner, must target only the fork.

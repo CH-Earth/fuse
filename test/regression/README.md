@@ -276,3 +276,28 @@ create a trajectory file. Failed evaluations require a nonzero exit code,
 no Done, and a readable completed chunk. Enabled and disabled forward
 runs must have exact parameter/statistic outputs. The original phase defect
 in the unchanged legacy executable is the sole remaining full-suite XFAIL.
+
+## Task 2.4a: physical time windows
+
+```bash
+Rscript test/regression/time_windows.R /path/to/new/time_windows
+ctest --test-dir cmake-build -R '^time_windows$' --output-on-failure
+```
+
+The targeted test creates independent NetCDF axes and checks forcing
+membership, output midpoints and bounds, beginning-of-interval states,
+complete observation intervals and independently calculated RMSE. It
+covers daily and subdaily boundaries, different reference units, leap
+and year transitions, one-interval runs, both physics modes, chunking,
+distinct observation extents and rejected invalid windows.
+
+The modern controls now use physical start-inclusive/end-exclusive
+bounds. The historical fixture membership is unchanged: the synthetic
+case still includes 180 records (1987-01-01 through 1987-06-29), and the
+field case still includes 8400 records (1987-01-01 through 2009-12-30).
+The comparison code accepts only the three known old-to-new start-date
+substitutions in bundled modern reference control files and the two
+documentary comment lines; no arbitrary date changes are ignored.
+It still checks exact daily arrays and parameter/statistic values in
+strict mode. Historical reference directories, legacy controls and case
+definitions must not be rewritten or automatically promoted.

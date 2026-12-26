@@ -119,6 +119,20 @@ prepare <- function(cfg,legacy) {
   })
 }
 
+# Only the exact historical regression controls are equivalent to these
+# migrated modern controls. Do not ignore arbitrary date changes, and do
+# not alter any legacy control or stored reference. Actual time/forcing
+# arrays and parameter/statistic records are still compared independently.
+equivalent_reference_control <- function(a) {
+  a <- sub('^(date_start_sim[[:space:]]*=[[:space:]]*)"1987-01-02"$',
+           '\\1"1987-01-01"',a)
+  a <- sub('^(date_start_eval[[:space:]]*=[[:space:]]*)"1987-01-02"$',
+           '\\1"1987-01-01"',a)
+  a <- sub('^(date_start_eval[[:space:]]*=[[:space:]]*)"1989-01-01"$',
+           '\\1"1988-12-31"',a)
+  a
+}
+
 configure <- function(cfg,legacy) {
   settings <- path(data_dir,"settings",if (legacy) "fuse_v1" else "fuse_v2")
   t <- words(cfg$tuple)
@@ -162,7 +176,7 @@ configure <- function(cfg,legacy) {
       }
       if (!isTRUE(cfg$real)) {
         a <- sub("2009-12-31","1987-06-30",a)
-        a <- sub("1989-01-01","1987-01-02",a)
+        a <- if (legacy) sub("1989-01-01","1987-01-02",a) else sub("1988-12-31","1987-01-01",a)
         a <- sub("1999-01-31","1987-06-30",a)
       }
     }

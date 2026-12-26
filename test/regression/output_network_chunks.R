@@ -29,7 +29,7 @@ run <- function(n) {
   a <- lines(one(path(dist,"settings","fuse_v2"),"control.*toml"))
   a <- sub('"test/CAN_05BB001/[^"]+"','"./"',a)
   a <- sub("2009-12-31","1987-06-30",a)
-  a <- sub("1989-01-01","1987-01-02",a)
+  a <- sub("1988-12-31","1987-01-01",a)
   a <- sub("1999-01-31","1987-06-30",a)
   if(n>0) a <- sub("-9999",as.character(n),a)
   writeLines(a,ctl)

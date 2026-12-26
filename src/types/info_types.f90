@@ -121,6 +121,7 @@ module info_types
 
    real(wp) :: deltim_days
    logical(lgt) :: aggregate_sim = .false.
+   integer(i4b) :: model_index_offset = 0 ! q_obs index minus model index (equal resolution only)
 
  end type qobs_time_info
 

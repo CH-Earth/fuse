@@ -130,6 +130,13 @@ compare_run <- function(w,baseline,exact,phase_fix=FALSE,equivalent=NULL,chunk_o
     if (!identical(a,b)) stop("Configuration changed: ",pattern)
     if (length(a)) {
       av <- lines(path(w,a)); bv <- lines(path(baseline,b))
+      if (pattern=="control" && grepl("[.]toml$",a)) {
+        comments <- c("# Physical interval boundaries: start inclusive, end exclusive.",
+                      "# Preserve the records selected by the historical midpoint-based controls.")
+        # The two documented comments are the only non-date changes permitted.
+        av <- av[!av %in% comments]
+        bv <- equivalent_reference_control(bv[!bv %in% comments])
+      }
       # In this equivalence check only the requested SWE representation differs.
       if (identical(equivalent,"direct_swe") && pattern=="control")
         av <- sub('"swe_tot"','"swe_z"',av,fixed=TRUE)
