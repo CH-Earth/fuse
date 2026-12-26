@@ -62,12 +62,9 @@ run <- function(id, cfg, mode=NULL, reject=NULL, runmode="def", extra=character(
     metric <- with_nc(params,function(d) getvar(d,"metric_val"))
     stopifnot(any(is.finite(metric) & abs(metric)<1e30 & metric != -9999))
     record(id,"PASS","one SCE callback, differentiable mode and finite objective")
-    # With time series disabled, the existing driver closes an already closed
-    # output handle and returns before printing Done. Track this independently.
-    if (!any(trimws(log)=="Done")) {
-      stopifnot(tail(trimws(log),1)=="Closing output file")
-      record(paste0(id,"_finalize"),"XFAIL","pre-existing SCE output-handle finalization")
-    } else record(paste0(id,"_finalize"),"PASS","Done")
+    stopifnot(sum(trimws(log)=="Done")==1L,
+              !length(list.files(w,"_runs_.*[.]nc$")))
+    record(paste0(id,"_finalize"),"PASS","Done; no time-series file opened")
     return(invisible(metric[1]))
   }
   stopifnot(any(trimws(log)=="Done"))

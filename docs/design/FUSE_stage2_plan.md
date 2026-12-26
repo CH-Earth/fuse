@@ -220,3 +220,70 @@ The four phase-boundary tests still pass exactly. Independent before/after
 daily and parameter-file comparisons show no change except the no-snow
 rainfall pulse and its simulation statistics. Linux/gfortran 14.2; Mac
 verification remains to be run by the repository owner.
+
+### Task 2.3a checkpoint
+
+Classify basin `swe_tot` as VAR_BASIN (x/y/time) rather than VAR_BAND and
+explicitly initialize the basin snow state to zero with the model states.
+The existing canonical beginning-of-interval state and band values are
+otherwise unchanged. Four targeted executions (original/differentiable,
+snow/no snow) all reproduce the writer stop before the fix and pass after.
+Maximum direct-versus-area-weighted band discrepancy: 4.89e-6 mm, within
+float32 output rounding. Full historical direct-SWE cases are independently
+compared to anchor and its repeat; the historical reference remains intact.
+
+### Task 2.3b checkpoint
+
+Task 2.3a full regression: 96 PASS, 7 XFAIL, no FAIL. Both direct SWE
+cases now pass against independent anchor-based equivalence.
+
+Time-series output previously opened the same classic NetCDF file for
+each chunk without closing the previous handle. Retain one handle from
+the first chunk to driver finalization (ownership cleanup in 2.3c);
+write only active slices for observation and reach outputs. In original
+and differentiable hillslope-routing tests, the previously incomplete
+1/7/31 chunk records now all contain 180 dates, with exact physical,
+snow, routing, time-bound, parameter and summary-statistic arrays.
+The six solver-diagnostic output variables still broadcast chunk-end
+values. Verify this exact pattern independently with chunk1, and retain
+per-step diagnostic correction for Task 2.5a. No new scientific claims
+about distributed routing or solver convergence follow from these tests.
+
+The bundled original-physics mizuRoute fixture (52 reaches, 180 dates)
+also reproduces the three incomplete chunk outputs before the change.
+After the fix all four targeted runs (full, 1, 7, 31) pass with exact
+reach/runoff/observation/time arrays and parameter/statistic exports.
+This is a specific bundled fixture, not a general distributed correctness
+certification. Full paired suite: 102 PASS, 1 legacy phase XFAIL, no FAIL.
+
+### Task 2.3c checkpoint
+
+The stale global NetCDF ID was shared by time-series, parameter and
+statistics file definitions. The driver attempted to close it even when
+the time-series writer was never invoked (SCE or disabled output). Each
+definition now owns a local ID and checks end-definition/close errors.
+FUSE_EVALUATE owns its optional trajectory handle for the evaluation,
+passes it to the chunk writer, then closes it on success or a returned
+time-loop error. The driver owns hydromet close and reports evaluation
+or hydromet-close errors via nonzero exit status. No change to physics,
+calibration policy (SCE still disables time-series output), or numerical
+methods.
+
+The 10-case targeted finalization test covers original/differentiable
+forward output on/off, one/three-callback SCE, and negative rain after
+seven completed dates. The pre-fix binary passes only output-enabled
+forward runs; the final binary passes all ten. No-output runs have
+identical evaluation statistics; the two injected errors now exit
+nonzero with exactly seven readable output dates. Physics-mode suite:
+31 PASS, no XFAIL. Existing direct SWE, hillslope and mizuRoute chunk,
+phase and effective-rain tests all pass. Independently compared 93 daily
+series or parameter/statistic file pairs exactly across Stage 2.3.
+
+Final full paired suite: 102 PASS, 1 historical legacy phase XFAIL, no
+FAIL or numeric differences versus the corrected Task 2.3b reference.
+Fast paired suite: 15 PASS. Build and testing on Linux/GNU Fortran 14.2
+against the exact previously tested Task 2.2b source tree; Mac verification
+remains with the repository owner. A fresh remote query failed TLS
+certificate verification, so the current remote revision was not retrieved.
+The three patches are incremental and their application was checked
+against the saved Task 2.2b source; no commit or push performed here.

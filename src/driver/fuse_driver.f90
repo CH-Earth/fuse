@@ -20,7 +20,6 @@ USE domain_types, only: domain_data                       ! domain data
 
 ! data
 USE fuse_globaldata, only: isPrint
-USE fuse_globaldata, only: ncid_out
 
 ! model setup: external subroutines/functions
 USE netcdf                                                       ! NetCDF library
@@ -148,7 +147,7 @@ select case(trim(info%config%cli_opts%runmode))
 
     ! run FUSE
     CALL FUSE_EVALUATE(APAR, info, work, domain, OUTPUT_FLAG, METRIC_VAL, err, message)
-    if(err/=0) stop trim(message)
+    if(err/=0) error stop trim(message)
 
   ! ----- SCE calibration run -----------------------------------------------------------
 
@@ -170,12 +169,9 @@ if(err/=0)then; write(*,*) 'unable to deallocate space for parameter vectors'; s
 ! close NetCDF files
 PRINT *, 'Closing hydromet file'
 err = nf90_close(info%files%ncid_hydromet)
-if(err/=0)then; message=trim(message)//' nf90_close failed: '//trim(nf90_strerror(err)); return; endif
+if(err/=0) error stop 'nf90_close hydromet failed: '//trim(nf90_strerror(err))
 
-PRINT *, 'Closing output file'
-err = nf90_close(ncid_out)
-if(err/=0)then; message=trim(message)//' nf90_close failed: '//trim(nf90_strerror(err)); return; endif
-
+! Time-series and parameter files are closed by their respective owners.
 PRINT *, 'Done'
 STOP
 

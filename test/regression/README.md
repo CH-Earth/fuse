@@ -54,7 +54,7 @@ original settings files.
 - --legacy PATH adds 31 historical pairs in the full run. Use a separate checkout pinned to 3df37245c30a9ec7227d92b7ff33242ab937f862. The script does not fetch, check out, commit or push. Check the actual revisions in build.json. The archived modern commit is cd927835450192d2f1849c66f3abf95ced2dc6a3. Check git diff --stat cd92783 HEAD before attributing a difference to compiler or platform.
 - --compare DIR reports numeric differences against the named archive as DIFF. These differences do not fail the command. Changed cases, input series, time axes, configuration files, variable inventories, masks and failed repeat checks are errors. The archive must contain all requested cases and implementations.
 - --reference DIR rejects numerical differences as well. Use it with a reviewed R baseline from the same machine and toolchain. Only one comparison option can be used. Omit both to generate a candidate without an external reference.
-- PASS means the applicable checks passed. FAIL is unexpected and the runner exits nonzero. XFAIL identifies the legacy phase-threshold loss, the direct swe_tot output stop or the known final-chunk-only output. FIXED identifies the independently checked modern phase correction against the historical phase-loss baseline (only that fixture may change). A change in these failure signatures requires review. An empty errors.json does not mean all physical checks passed.
+- PASS means the applicable checks passed. FAIL is unexpected and the runner exits nonzero. XFAIL identifies the legacy phase-threshold loss. FIXED identifies the independently checked modern phase correction against the historical phase-loss baseline (only that fixture may change). A change in these failure signatures requires review. An empty errors.json does not mean all physical checks passed.
 
 ## Full baseline and subsequent tests
 
@@ -189,3 +189,90 @@ For these particular float32 output fixtures the ledger tolerance is
 The full original-physics regression should match a corrected Stage 2.2a
 reference exactly except for the historical XFAIL cases. Continue to retain
 the earlier original baseline; do not overwrite it.
+
+
+## Stage 2.3a: direct basin SWE output
+
+Request `swe_tot` for basin snow water equivalent (mm, x/y/time), or
+`swe_z` for elevation-band SWE (mm, x/y/band/time), or both. Both states
+represent the beginning of the model time interval. Basin SWE is initialized
+to zero, including in no-snow configurations. Existing snow equations and
+band output are not changed. No-snow band values are not a snow-model output.
+
+```bash
+Rscript test/regression/output_swe.R "$FUSE_REG/runs/direct_swe_$(date +%Y%m%d_%H%M%S)"
+```
+
+The focused test checks original and differentiable physics, with and
+without snow, explicit NetCDF dimensions and units, time bounds, accumulation
+and melt, and independent area-weighted band sums. Direct SWE is rounded to
+float32 once; band SWE is rounded before weighting. The allowable discrepancy
+is 2^-23 times max(1 mm, absolute SWE), limited to this comparison.
+The full suite compares direct-only output to the equivalent anchor run,
+including exact parameters, all other outputs and direct-output repeatability.
+The historical direct-SWE failure may be promoted only if its archived
+expected signature is present and the independent comparison passes.
+
+
+## Stage 2.3b: chunked trajectory output
+
+The time-series writer opens the already-defined NetCDF file only at the
+first chunk and retains that handle through the simulation. All chunks
+write their original simulation offsets; partial chunks write only their
+active slice. The main driver's close still owns the last handle until
+Task 2.3c.
+
+```bash
+Rscript test/regression/output_chunks.R "$FUSE_REG/runs/chunks_$(date +%Y%m%d_%H%M%S)"
+```
+
+The test compares complete raw NetCDF arrays (including both SWE
+representations, hillslope routing, forcing, time bounds) and parameter/
+statistic variables for unchunked versus chunk sizes 1/7/31, for original
+and differentiable physics. The full suite compares each formerly missing
+modern chunk record to the equivalent anchor and checks exact repeats.
+Historical missing chunk records are accepted only with the exact archived
+failure signature; all completed reference records remain strict.
+
+Known limitation retained for Task 2.5a: the six numerical diagnostic
+series are broadcasts of chunk-end counters rather than per-step values.
+Their exact broadcast pattern is checked against the one-step-chunk
+record; chunk_diagnostics.csv records any differences from the unchunked
+broadcast. All physical arrays, parameter vectors, and aggregate statistics
+must match exactly. Corrected chunk references are compared exactly on
+subsequent runs, including these diagnostic fields.
+
+The bundled distributed mizuRoute fixture also has a 52-reach check
+(original physics, unchunked and 1/7/31-step chunks), including exact reach
+streamflow, output time bounds, runoff, observations, and parameter/statistic
+outputs. Generated hydrofabric and all input copies stay in the new run
+directory, not the repository:
+
+```bash
+Rscript test/regression/output_network_chunks.R "$FUSE_REG/runs/network_chunks_$(date +%Y%m%d_%H%M%S)"
+```
+
+## Stage 2.3c: output ownership and finalization
+
+Each forward evaluation opens the time-series file once if and only if
+both the evaluation output flag and write_timeseries are true, passes its
+local file ID to the chunk writer, and closes the same file before returning.
+An SCE callback or output-disabled forward run never opens or closes a
+trajectory file. Parameter and summary-statistic output definitions own
+separate local IDs; their definition and close errors are checked. The
+driver closes its hydromet input and reports errors with a nonzero exit
+status, rather than closing a stale shared output handle.
+
+```bash
+Rscript test/regression/output_finalize.R "$FUSE_REG/runs/finalize_$(date +%Y%m%d_%H%M%S)"
+Rscript test/regression/physics_mode.R "$FUSE_REG/runs/physics_mode_$(date +%Y%m%d_%H%M%S)"
+```
+
+For both physics families, targeted tests cover output-enabled and disabled
+forward runs, SCE with one and three callbacks (time-series request forced
+off by the existing SCE policy), and invalid forcing after a completed
+chunk. Successful runs require exactly one Done; disabled output must not
+create a trajectory file. Failed evaluations require a nonzero exit code,
+no Done, and a readable completed chunk. Enabled and disabled forward
+runs must have exact parameter/statistic outputs. The original phase defect
+in the unchanged legacy executable is the sole remaining full-suite XFAIL.

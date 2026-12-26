@@ -83,8 +83,6 @@ simulate <- function(w,exe,cfg,legacy) {
   cmd <- if (legacy) c(ctl,basin,"run_def") else c("-d",basin,"-c",ctl,"-m","def")
   status <- system2(exe,cmd,stdout="log",stderr="log",timeout=120)
   log <- lines("log")
-  if (isTRUE(cfg$direct) && any(grepl("unknown band var:swe_tot",log,fixed=TRUE)))
-    return("SWE writer stopped")
   if (status!=0 || !any(trimws(log)=="Done")) stop("Incomplete FUSE run. See ",w,"/log")
   if (!legacy && sum(trimws(log)=="Physics mode = original")!=1)
     stop("Expected one effective original physics mode in the log")
@@ -105,13 +103,9 @@ simulate <- function(w,exe,cfg,legacy) {
     a
   })
   when <- times(cfg)
-  if (!is.null(cfg$chunk)) {
-    n <- (length(when)-1) %% cfg$chunk + 1
-    if (length(x$time)==length(when) && all(abs(head(x$time,-n))>1e30) &&
-        identical(tail(x$time,n),tail(when,n))) return(paste("Only",n,"valid dates"))
-    stop("Chunk output changed. Review the time axis and state carryover.")
-  }
-  if (isTRUE(cfg$direct)) stop("Direct SWE output changed. Review before promotion.")
+  if (!legacy) with_nc(f,function(d) {
+    stopifnot(identical(getvar(d,"time_bnds"),as.numeric(rbind(when-.5,when+.5))))
+  })
   stopifnot(identical(x$time,when),all(lengths(x)==length(when)))
   for (k in names(forcing)) if (!identical(x[[k]],forcing[[k]])) stop("Input mismatch ",k)
   for (k in c(states(cfg),flux)) {
@@ -129,12 +123,20 @@ simulate <- function(w,exe,cfg,legacy) {
   NULL
 }
 
-compare_run <- function(w,baseline,exact,phase_fix=FALSE) {
+compare_run <- function(w,baseline,exact,phase_fix=FALSE,equivalent=NULL,chunk_one=NULL,chunk_size=NULL) {
   for (pattern in c("Decisions","Numerix","Constraints","control","input_info")) {
     a <- list.files(w,pattern)
     b <- list.files(baseline,pattern)
-    if (!identical(a,b) || (length(a) && !identical(lines(path(w,a)),lines(path(baseline,b)))))
-      stop("Configuration changed: ",pattern)
+    if (!identical(a,b)) stop("Configuration changed: ",pattern)
+    if (length(a)) {
+      av <- lines(path(w,a)); bv <- lines(path(baseline,b))
+      # In this equivalence check only the requested SWE representation differs.
+      if (identical(equivalent,"direct_swe") && pattern=="control")
+        av <- sub('"swe_tot"','"swe_z"',av,fixed=TRUE)
+      if (identical(equivalent,"chunk") && pattern=="control")
+        av <- sub('^numtim_sub_str[[:space:]]*=.*$',grep('^numtim_sub_str[[:space:]]*=',bv,value=TRUE),av)
+      if (!identical(av,bv)) stop("Configuration changed: ",pattern)
+    }
   }
   a <- daily(w)
   b <- daily(baseline)
@@ -153,6 +155,34 @@ compare_run <- function(w,baseline,exact,phase_fix=FALSE) {
     diagnostics <- words("num_funcs numjacobian sub_accept sub_reject sub_noconv max_iterns")
     for (k in setdiff(names(a),diagnostics))
       if (!identical(a[[k]][1:20],b[[k]][1:20],num.eq=FALSE)) stop("Pre-event phase difference: ",k)
+  }
+  if (identical(equivalent,"direct_swe")) {
+    # The basin state is rounded once to float32, while the reference
+    # is a double-precision weighted sum of independently rounded bands.
+    err <- abs(a$swe_tot-b$swe_tot)
+    bound <- 2*.Machine$double.eps # double arithmetic allowance
+    bound <- bound + 2^-23*pmax(1,abs(a$swe_tot),abs(b$swe_tot))
+    stopifnot(all(is.finite(err)),all(err<=bound))
+    write.csv(data.frame(max_abs_mm=max(err),max_rounding_fraction=max(err/bound)),
+              path(w,"swe_equivalence.csv"),row.names=FALSE)
+    a$swe_tot <- b$swe_tot  # only the independently verified rounding difference
+  }
+  if (identical(equivalent,"chunk")) {
+    # Existing diagnostic fields broadcast the final solver counters of
+    # each chunk. Check this known limitation exactly against chunk1;
+    # do not mistake these counters for per-step diagnostics (Task 2.5a).
+    one_step <- daily(chunk_one)
+    n <- length(a$time)
+    ends <- pmin(ceiling(seq_len(n)/chunk_size)*chunk_size,n)
+    diagnostics <- words("num_funcs numjacobian sub_accept sub_reject sub_noconv max_iterns")
+    rows <- lapply(diagnostics,function(k) {
+      stopifnot(identical(a[[k]],one_step[[k]][ends],num.eq=FALSE),
+                identical(b[[k]],rep(tail(one_step[[k]],1),n),num.eq=FALSE))
+      data.frame(variable=k,max_abs=max(abs(a[[k]]-b[[k]])),
+                 status="verified chunk-end broadcast")
+    })
+    write.csv(do.call(rbind,rows),path(w,"chunk_diagnostics.csv"),row.names=FALSE)
+    for (k in diagnostics) a[[k]] <- b[[k]]
   }
   names(pa) <- paste0("meta.",names(pa))
   names(pb) <- paste0("meta.",names(pb))
@@ -197,13 +227,28 @@ for (label in names(trees)) {
       result <- tryCatch({
         reason <- simulate(w,exe,cfg,legacy)
         if (is.null(reason)) {
+          # Newly available direct SWE must independently match the same
+          # run with band output; the anchor also has strict baseline parity.
+          if (!legacy && isTRUE(cfg$direct))
+            compare_run(w,path(base,paste0("anchor",suffix)),TRUE,equivalent="direct_swe")
+          if (!legacy && !is.null(cfg$chunk))
+            compare_run(w,path(base,paste0("anchor",suffix)),TRUE,equivalent="chunk",
+                        chunk_one=path(base,paste0("chunk1",suffix)),chunk_size=cfg$chunk)
           if (suffix!="") changed <- compare_run(w,path(base,k),TRUE) else if (!is.null(ref)) {
             baseline <- path(ref,label,k)
             if (!legacy && isTRUE(cfg$phase)) {
               archived <- daily(baseline)
               phase_fix <- archived$ppt[21]==45 && all(archived$eff_ppt==0) && all(archived$swe_tot==0)
             }
-            changed <- compare_run(w,baseline,strict,phase_fix)
+            historical_direct <- !legacy && isTRUE(cfg$direct) &&
+              !file.exists(path(baseline,"daily.rds")) && !file.exists(path(baseline,"daily.npz"))
+            if (historical_direct) {
+              stopifnot(identical(json(path(ref,"expected.json"))[[id]],"SWE writer stopped"))
+            } else if (!legacy && !is.null(cfg$chunk) &&
+                        !file.exists(path(baseline,"daily.rds")) && !file.exists(path(baseline,"daily.npz"))) {
+              n <- (length(times(cfg))-1) %% cfg$chunk+1
+              stopifnot(identical(json(path(ref,"expected.json"))[[id]],paste("Only",n,"valid dates")))
+            } else changed <- compare_run(w,baseline,strict,phase_fix)
           }
           if (legacy && isTRUE(cfg$phase)) reason <- "45 mm lost at phase equality"
         }

@@ -21,7 +21,6 @@ contains
 
     USE fuse_globaldata,   only: FUSE_VERSION, FUSE_BUILDTIME, FUSE_GITBRANCH, FUSE_GITHASH
     USE fuse_globaldata,   only: do_mizuRoute
-    USE fuse_globaldata,   only: ncid_out
     
     USE globaldata,        only: routeMethods ! mizuRoute
     
@@ -39,7 +38,7 @@ contains
 
     ! locals
     integer(i4b) :: nPar, nObs, nSpat1, nSpat2, n_bands, n_seg
-    integer(i4b) :: ierr, ivar 
+    integer(i4b) :: ierr, ivar, ncid_out
     integer(i4b) :: varid, varid_time, varid_time_bnds, varid_lat, varid_lon
     integer(i4b) :: varid_band, varid_param, varid_seg, varid_method
     integer(i4b) :: dim_time, dim_bnds, dim_x, dim_y 

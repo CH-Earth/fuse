@@ -43,6 +43,7 @@ MODULE fuse_evaluate_module
     ! ---------------------------------------------------------------------------------------
 
     use nrtype
+    use netcdf, only: nf90_open, nf90_close, nf90_strerror, NF90_WRITE, NF90_NOERR
     use fuse_globaldata,only: NPAR_SNOW, isPrint, nFUSE_eval
     use multiforce,only: nspat1, nspat2, numtim_sub
     use multibands,only: N_BANDS, n_bands
@@ -65,6 +66,8 @@ MODULE fuse_evaluate_module
 
     ! timing
     real(wp)                               :: t1, t2
+    integer(i4b)                           :: ncid_out, close_err
+    logical(lgt)                           :: write_output
     
     ! downwind error routine
     character(len=1024)                    :: cmessage
@@ -78,9 +81,29 @@ MODULE fuse_evaluate_module
     ! initialize timing
     CALL CPU_TIME(T1)
 
-    ! run fuse for the entire time series
-    call run_time_loop(info, work, domain, OUTPUT_FLAG, ierr, message)
-    if (ierr /= 0) then; message = trim(message)//trim(cmessage); return; end if
+    ! Own the time-series handle for exactly this evaluation. Disabled
+    ! output (including all SCE callbacks) never opens or closes this file.
+    write_output = OUTPUT_FLAG .and. info%config%write_timeseries
+    ncid_out = -1
+    if (write_output) then
+      ierr = nf90_open(trim(info%files%fname_netcdf_runs), NF90_WRITE, ncid_out)
+      if (ierr /= NF90_NOERR) then
+        message = 'fuse_evaluate/nf90_open: '//trim(nf90_strerror(ierr))
+        return
+      end if
+    endif
+
+    ! Run FUSE for the entire time series, then release the same handle
+    ! even when the time loop returns an error.
+    call run_time_loop(info, work, domain, write_output, ncid_out, ierr, message)
+    if (write_output) then
+      close_err = nf90_close(ncid_out)
+      if (close_err /= NF90_NOERR) then
+        message = trim(message)//' nf90_close: '//trim(nf90_strerror(close_err))
+        if (ierr == 0) ierr = close_err
+      end if
+    endif
+    if (ierr /= 0) return
 
     ! get timing information
     CALL CPU_TIME(T2)
@@ -225,7 +248,7 @@ MODULE fuse_evaluate_module
   ! ----- private subroutine run_time_loop: run fuse for the entire time series  --------------------------------------
   ! -------------------------------------------------------------------------------------------------------------------
 
-  subroutine run_time_loop(info, work, domain, output_flag, ierr, message)
+  subroutine run_time_loop(info, work, domain, output_flag, ncid_out, ierr, message)
 
   use fuse_globaldata,        only: isPrint
   use multiforce,             only: timDat  ! NOTE: used in legacy codes
@@ -245,6 +268,7 @@ MODULE fuse_evaluate_module
   type(fuse_work)   , intent(inout) :: work           ! work structures that depend on npar/nState
   type(domain_data) , intent(inout) :: domain         ! domain structures that hold 3-d data 
   logical(lgt)      , intent(in)    :: output_flag
+  integer(i4b)      , intent(in)    :: ncid_out
 
   integer(i4b)      , intent(out)   :: ierr
   character(len=*)  , intent(out)   :: message
@@ -443,7 +467,7 @@ MODULE fuse_evaluate_module
     ! write model output
     IF (OUTPUT_FLAG) THEN
       if(isPrint) PRINT *, 'Write output for ',chunk_len,' time steps starting at indices', chunk_start_sim
-      CALL PUT_OUTPUT(info, work, domain, chunk_start_sim, chunk_start_in, chunk_len)
+      CALL PUT_OUTPUT(info, work, domain, ncid_out, chunk_start_sim, chunk_start_in, chunk_len)
       if(isPrint) PRINT *, 'Done writing output'
     ELSE
       if(isPrint) PRINT *, 'OUTPUT_FLAG is set on FALSE, no output written'

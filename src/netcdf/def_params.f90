@@ -32,7 +32,6 @@ MODULE DEF_PARAMS_MODULE
   USE metaparams, only: isBand                          ! logical flag to define vars with elevation dimension
   USE model_defn, only: FNAME_NETCDF_PARA               ! model definition (includes filename)
   USE multibands, ONLY: N_BANDS                         ! number of elevation bands
-  USE fuse_globaldata, only: ncid_out                        ! NetCDF output file ID
   USE fuse_globaldata, only: FUSE_VERSION, FUSE_BUILDTIME, FUSE_GITBRANCH, FUSE_GITHASH
 
   IMPLICIT NONE
@@ -42,7 +41,7 @@ MODULE DEF_PARAMS_MODULE
   
   character(*), intent(in) :: physics_mode
   ! internal
-  INTEGER(I4B)                           :: IERR        ! error code
+  INTEGER(I4B)                           :: IERR, ncid_out ! error code and local file ID
   INTEGER(I4B)                           :: PAR_DIM     ! parameter set dimension
   INTEGER(I4B)                           :: BAND_DIM    ! elevation band dimension
   INTEGER(I4B), DIMENSION(1)             :: DIMS1       ! 1-d parameter vector
@@ -96,8 +95,8 @@ MODULE DEF_PARAMS_MODULE
     ierr = NF_PUT_ATT_TEXT(ncid_out, NF_GLOBAL, "fuse_git_hash",   len_trim(FUSE_GITHASH),   trim(FUSE_GITHASH));   call HANDLE_ERR(ierr)
   
   ! end definitions and close file
-  IERR = NF_ENDDEF(ncid_out)
-  IERR = NF_CLOSE(ncid_out)
+  IERR = NF_ENDDEF(ncid_out); CALL HANDLE_ERR(IERR)
+  IERR = NF_CLOSE(ncid_out); CALL HANDLE_ERR(IERR)
   ! ---------------------------------------------------------------------------------------
   END SUBROUTINE DEF_PARAMS
 

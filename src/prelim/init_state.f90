@@ -37,6 +37,8 @@ contains
   type(PARDVD)     , intent(in)      :: DPARAM      ! derived model parameters (FRAC_FUTURE, )
   type(STATEV)     , intent(inout)   :: FSTATE      ! model states
   ! ---------------------------------------------------------------------------------------
+  ! snow storage (the elevation bands are initialized snow-free)
+  FSTATE%SWE_TOT = 0._wp
   ! interception layer
   FSTATE%SINT_0 = 0._wp
   ! (upper layer)

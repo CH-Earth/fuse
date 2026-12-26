@@ -30,7 +30,8 @@ add <- function(name,...) {
 details <- list()
 for (k in names(cases)) {
   cfg <- cases[[k]]
-  if (!is.null(cfg$chunk) || isTRUE(cfg$direct)) next
+  if (!is.null(cfg$chunk) && !file.exists(path(run,"modern",k,"daily.rds"))) next
+  if (isTRUE(cfg$direct) && !file.exists(path(run,"modern",k,"daily.rds"))) next
   versions <- if (isTRUE(cfg$modern)) "modern" else labels
   runs <- params <- list()
   for (label in versions) {
