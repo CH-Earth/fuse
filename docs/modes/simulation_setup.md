@@ -89,3 +89,44 @@ and from `1989-01-01 / 1999-01-31` to
 `1988-12-31 / 1999-01-31` for evaluation. This preserves the 8400
 historical forcing records and evaluation membership. The legacy FUSE v1
 control and executable retain their own historical semantics.
+
+### Objective functions (Task 2.6)
+
+The modern FUSE implementation uses the same corrected scoring routines in
+both physics modes. Historical FUSE v1 remains unchanged. In the calibration
+section, select `KGE`, `KGEP`, `NSE`, `RMSE` or `MAE`, and a streamflow
+transformation: `"1"` (identity), `"log"`, `"boxcox"` (power 0.25), or a finite
+numeric power as a string. The log and negative-power transforms add 1% of
+the mean **available observed flow** to both series. If that offset is zero,
+the corresponding objective is undefined. The configured transformation is
+applied to the selected objective, not to the reported raw KGE, KGEP, NSE,
+MAE and RMSE summaries; log RMSE remains a separate statistic. KGE and KGEP
+use standard Pearson correlation (not the historical `(n-1)/n` multiplier).
+
+The physical time alignment and observation mask are independent of model
+parameters. Only declared missing observations (including NaN normalized by
+the reader) are omitted; undeclared negative or infinite observations in
+the evaluation sample and nonfinite/negative simulated evaluation flows
+are errors. The metric kernels require equally sized, already paired valid
+samples and do not drop invalid simulated pairs. KGE and KGEP require at least
+two values, nonzero variance in both series and defined mean ratios; NSE
+requires at least two observations with nonzero variance. MAE and RMSE remain
+defined for a single valid pair, including zero flows with identity
+transformation. Invalid or unrepresentable summary/objective values are
+written as NaN (undefined), not as a competitive numeric score. A forward run
+without observations is allowed; calibration must have a defined observation
+sample and stops with an error for an undefined trial objective instead of
+rewarding it. No change to SCE's search algorithm is made.
+
+Parameter files record `objective_version`, `objective_metric` and
+`objective_transform`. The `opt` mode checks these attributes when present
+and selects only finite, written, valid scores. A different version, metric
+or transformation requires recalibration, or explicit parameter selection
+using `idx`. Historical files without objective provenance are supported
+with a warning and conservative rejection of the known historical invalid
+sentinels (-9999 and ±1e6), default NetCDF fills and nonfinite values; their
+stored scores are not recomputed and true scores equal to those legacy
+sentinels cannot be distinguished. Keep such files as historical references.
+For scientific comparison or parameter estimation, rerun/recalibrate with
+the new objective definition. Fixed-parameter hydrological states, fluxes,
+routing and solver numerical methods are not changed by the objective fix.

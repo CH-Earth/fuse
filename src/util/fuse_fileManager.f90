@@ -75,6 +75,7 @@ contains
 
   subroutine read_fuse_control_file(info, ierr, message)
   use tomlf_all, only: toml_table, toml_array, toml_error, toml_key, toml_value ! data types
+  use metrics, only: valid_metric, valid_transformation
   use tomlf_all, only: toml_load, get_value, len                                ! procedures
   
   ! Purpose: Reads FUSE control file (TOML version) AND populates info structure
@@ -255,6 +256,20 @@ contains
 
     end do  ! (looping through sub-sections)
   end do  ! (looping through sections)
+
+  ! Validate the objective before reading data or creating output files.
+  if (.not.allocated(info%config%metric) .or. .not.allocated(info%config%transfo)) then
+    message=trim(message)//'calibration.metric and calibration.transfo are required'
+    ierr=20; return
+  endif
+  if (.not.valid_metric(info%config%metric)) then
+    message=trim(message)//'invalid calibration.metric: '//info%config%metric
+    ierr=20; return
+  endif
+  if (.not.valid_transformation(info%config%transfo) .or. len_trim(info%config%transfo)>len(TRANSFO)) then
+    message=trim(message)//'invalid calibration.transfo: '//info%config%transfo
+    ierr=20; return
+  endif
 
   ! ----- no model write for calibration -----
 

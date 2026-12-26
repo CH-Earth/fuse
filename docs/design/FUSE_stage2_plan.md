@@ -1,13 +1,19 @@
 # Differentiable FUSE v2 — Stage 2: forward-model correctness
 
-**26 December 2026 · Task 2.4a review checkpoint**
+**26 December 2026 · Task 2.6 macOS validation checkpoint**
 
-Status: Stage 1 and Tasks 2.1–2.3 are complete on the fork at
-`9a5560a2e39ab04a0c7b9cc79ff5d58665fd6a19`. Task 2.4a is implemented
-and verified on Linux against that exact revision, with additional successful
-macOS Release build and CTest validation reported by the repository owner.
-Review the uncommitted changes before committing to the fork. No commit or
-push has been performed by the assistant.
+Status: Stage 1 and Tasks 2.1–2.4a are complete. Task 2.4a was committed
+and pushed by the repository owner to the fork at
+`e050b9d77348f5843c6f78f41ee0e2241d047a92`, the clean base for Task 2.6.
+The repository owner has explicitly decided to skip Tasks 2.5a, 2.5b and
+2.7 to preserve inherited FUSE solver and storage behavior. Task 2.6
+corrects objective functions used by both physics modes of the modern
+differentiable-v2 branch; the pinned historical FUSE v1 code remains
+unchanged. Linux Release verification passed, and the repository owner
+reported all nine registered macOS CTest tests passing after applying the
+source/test portion of the Task 2.6 patch. Task 2.6 is ready for owner
+review and commit once the plan is reconciled with the local copy; no
+commit or push has been performed by the assistant.
 This note distinguishes the user's Stage 2 task numbering from the roadmap
 in design revision 0.2 (where this work is part of Stage 1, forward correctness).
 
@@ -41,10 +47,10 @@ in design revision 0.2 (where this work is part of Stage 1, forward correctness)
 | 2.3a | Direct SWE metadata and output in `util/metaoutput.f90`, `netcdf/put_output.f90`. | Direct basin area-weighted SWE versus independent band sum; confirm state time/units and rounding. Preserve band variables. |
 | 2.3b | Chunk file lifecycle, offsets and carry in `netcdf/def_output.f90`, `netcdf/put_output.f90`, `driver/fuse_evaluate.f90`. | Full record vs chunks 1, 7, 31 plus partial final chunk and snow/routing history. Check time bounds, state/flux/metric parity separately. Check SCE finalization in a logically separate change; it also involves output handle ownership. |
 | 2.4a | **Implemented; Linux and macOS verification passed:** physical simulation and evaluation window selection in `runtime/get_time_windows.f90`, input observation alignment and explicit migration of existing modern controls. | Start-inclusive/end-exclusive physical bounds, rejection of off-grid dates; daily/subdaily, leap/year boundaries, partial observation evaluation windows, offset observation axes and chunk parity. Historical equivalent trajectories and statistics exact. See checkpoint below. |
-| 2.5a | Per-step solver diagnostics in `runtime/ode_int.f90`, `runtime/fuse_solve.f90`, `runtime/run_statistics.f90`, `util/varextract.f90`. | Fixed/adaptive methods, multi-substep and nonlinear cases; per-step counts/aggregate sums and max iterations, chunk parity. Distinguish per-cell and per-interval diagnostics. |
-| 2.5b | F07: original adaptive Euler reads unassigned STATE1_LO. | Reject explicit/implicit Euler with adaptive control before integration; keep other supported combinations unchanged. Stage 2.1 already rejects non-fixed implicit Euler in the differentiable path. |
-| 2.6 | Objective arithmetic in `runtime/metrics.f90` and `runtime/run_statistics.f90`, observation mask and transforms (F09). | Pearson uses consistently normalized sample or population covariance and variance; independent R examples for KGE/KGEP/NSE, transformed and missing series, constant series, exact matches. Explicit invalid scores; fixed-parameter states/fluxes unchanged. |
-| 2.7 | Minimum storage and water balance; state initialization, `runtime/fuse_solve.f90`, `physics_orig/fix_states.f90`, `solver_orig/limit_xtry.f90`. | Dry-down, sustained drainage, isolate projections/limiters/round-off with ledger. Do not remove numerical floors or introduce new state solution method without separate decision. |
+| 2.5a | **Intentionally skipped (owner decision):** Per-step solver diagnostics in `runtime/ode_int.f90`, `runtime/fuse_solve.f90`, `runtime/run_statistics.f90`, `util/varextract.f90`. | Fixed/adaptive methods, multi-substep and nonlinear cases; per-step counts/aggregate sums and max iterations, chunk parity. Distinguish per-cell and per-interval diagnostics. |
+| 2.5b | **Intentionally skipped (owner decision):** F07: original adaptive Euler reads unassigned STATE1_LO. | Reject explicit/implicit Euler with adaptive control before integration; keep other supported combinations unchanged. Stage 2.1 already rejects non-fixed implicit Euler in the differentiable path. |
+| 2.6 | **Implemented; Linux and macOS verification passed:** Objective arithmetic in `runtime/metrics.f90` and `runtime/run_statistics.f90`, observation mask and transforms (F09). | Pearson uses consistently normalized sample or population covariance and variance; independent R examples for KGE/KGEP/NSE, transformed and missing series, constant series, exact matches. Explicit invalid scores; fixed-parameter states/fluxes unchanged. |
+| 2.7 | **Intentionally skipped (owner decision):** Minimum storage and water balance; state initialization, `runtime/fuse_solve.f90`, `physics_orig/fix_states.f90`, `solver_orig/limit_xtry.f90`. | Dry-down, sustained drainage, isolate projections/limiters/round-off with ledger. Do not remove numerical floors or introduce new state solution method without separate decision. |
 | Further audit checkpoints before certifying forward foundation | F03 original canopy carry, F04 per-cell delay isolation, F14 SCE target lifetime, F22 band-area tolerance; F05/F06/F12/F13 accepted-step, ARNO and clamp issues. | Canopy pulse/dry PET, multi-cell reversed-order/masked runs, repeated in-process evaluation, band-area tests. The conservative two-store solve and endpoint law are separate scientific/numerical design stages under revision 0.2; do not conflate selection with solver correctness. |
 
 For each change capture a reproducing test, state expected changed variables
@@ -145,9 +151,9 @@ not new physics introduced by this patch. Do not use them as accuracy claims.
 | Chunk loss | 1, 5, 25 surviving dates (chunks 1, 7, 31). | 2.3b. |
 | Direct total SWE | Exact writer STOP reproduced. | 2.3a. |
 | Time boundaries | Historical time window preserved. | 2.4. |
-| F07 and per-step diagnostic broadcast | Historical behavior preserved. | 2.5. |
-| KGE covariance normalization, F09 | Independent Pearson KGE -0.17766349 vs current code convention -0.17771367 for field anchor. | 2.6. |
-| Storage floors | Residual associated with minimum states -1.64295 mm (PRMS), -0.19491 mm (SAC), unchanged. | 2.7. |
+| F07 and per-step diagnostic broadcast | Historical behavior preserved; limitations remain. | 2.5a/b intentionally skipped. |
+| KGE covariance normalization, F09 | Independent Pearson KGE -0.17766349 vs pre-2.6 convention -0.17771367 for field anchor. | 2.6 corrected on modern branch; legacy reference preserved. |
+| Storage floors | Residual associated with minimum states -1.64295 mm (PRMS), -0.19491 mm (SAC), unchanged. | 2.7 intentionally skipped. |
 | SCE output handle | One callback computes valid objective, but program prints Closing output file and returns before Done in both prior original and new diff executable; XFAIL. | Separate lifecycle correction under 2.3b, verify error and finalization. |
 | F03/F04/F14/F22 etc. | Not corrected or newly certified. | Further audit checkpoints as above. |
 
@@ -505,3 +511,190 @@ diagnostics and retain historical Stage 1 references. Review the known
 unresolved issues before starting subsequent tasks. No commit, push,
 upstream change or reference promotion was performed. Subsequent pushes,
 if explicitly requested by the owner, must target only the fork.
+
+
+## Task 2.6 — objective arithmetic and calibration semantics (26 December 2026)
+
+### Scope and owner decisions
+
+- The owner declined 2.5a (per-step diagnostic broadcast/aggregation), 2.5b
+  (inherited adaptive-Euler behavior, F07) and 2.7 (minimum storage and water
+  balance). These are explicit **scope exclusions**, not fixed or certified
+  defects. Keep the inherited algorithms and output semantics, the Stage 2.1
+  restrictions already in force, and documented evidence of their limitations.
+- The owner subsequently directed that metrics used in the differentiable
+  branch be corrected, without repairing the old legacy code. Both original
+  and differentiable physics modes in the modern branch call the same
+  objective implementation; repair that shared implementation, not the
+  historical executable at `3df37245c30a9ec7227d92b7ff33242ab937f862`.
+- This is a scientific correction to scores and calibration semantics, not
+  a change in soil/snow/routing physics, solver methods, or state timing.
+  The shared metric implementation removes duplicated arithmetic to ensure
+  the five metrics use the same paired data and transform policy. No changes
+  to solver diagnostics, adaptive Euler, conservation floors, or legacy
+  source. No historical reference has been overwritten.
+- Sources: design revision 0.2 objective/physics separation (R09), technical
+  audit F09, Clark et al. (2008) on comparable calibration protocols,
+  Thébault et al. (2026) §2.3 on transformed-flow calibration. This patch
+  does not add new objective families or implement differentiation through
+  the objective; it establishes a correct shared forward evaluation.
+
+### Defects reproduced on committed Task 2.4a base
+
+1. Pearson covariance was normalized by n but standard deviations by n-1.
+   Consequently r_old = (n-1)/n * r. Perfect three-point or two-point
+   KGE/KGEP was 2/3 or 1/2 rather than 1. Reversed three-point series gave
+   KGE -2/3 rather than -1. For the field anchor (3683 observations),
+   independent Pearson KGE is approximately -0.17766349 instead of the
+   inherited -0.17771367 (R from saved single-precision output).
+2. Modern run_statistics ignored calibration.transfo for the selected
+   objective in both physics modes. In a 180-record original-mode example,
+   identity, log and square-root all returned -6.06792355 pre-patch. Native
+   pinned v1 returned -6.06792355, -9.87469769 and -1.07231832 respectively
+   with its historical Pearson arithmetic. The modern implementation should
+   honor the requested transform as v1 did, while correcting Pearson.
+3. Simulated NaN was silently omitted (a test returned RMSE=0); infinite
+   simulations yielded infinities, constant observations yielded NSE=-Inf,
+   empty paired samples gave arbitrary ±1e6 scores. No-observation
+   calibration could finish with RMSE=-9999 as an apparent optimal score.
+   Unknown or malformed transforms were not adequately rejected.
+4. Stored-parameter optimum selection compared a float32 score to the
+   double fill value and did not reliably reject invalid sentinels. Modern
+   parameter files also lacked a versioned objective definition.
+
+### Implementation and conventions
+
+- Standard Pearson r = sum(centered_o * centered_s) /
+  sqrt(sum(centered_o^2) * sum(centered_s^2)); KGE uses r, SD ratio and mean
+  ratio, KGEP uses r, CV ratio and mean ratio. NSE, MAE and RMSE retain
+  their conventional definitions. All five share a fixed paired sample;
+  no silent dropping of invalid simulations. KGE/KGEP require nonzero
+  variances and defined ratios, NSE requires nonzero observed variance, MAE
+  and RMSE allow one valid pair. Undefined/nonrepresentable stored scores
+  are NaN rather than competitive finite sentinels.
+- Fixed observation mask derives from authoritative aligned observation
+  interval membership established in 2.4a and the normalized missing-value
+  convention. Undeclared negative or nonfinite observed flow is rejected;
+  nonfinite/negative simulated evaluation flow is rejected. A forward
+  run without observations is supported; objective and unavailable summaries
+  are NaN. SCE rejects undefined observation objectives at preflight and
+  undefined/nonrepresentable trial objectives with nonzero failure rather
+  than modifying the search algorithm or imposing an arbitrary penalty.
+- Preserve raw KGE, KGEP, NSE, MAE, RMSE summaries (corrected Pearson only);
+  reported log RMSE is separate. Apply the selected transformation to the
+  selected metric_val: identity (1), log, boxcox (quarter power), or finite
+  numeric power. For log and negative powers, add 1% of available mean
+  observed flow to both series, preserving historical transform convention.
+  Zero offset or invalid transform domains make the objective undefined.
+  Validate metric/transform settings before output production. Auxiliary
+  valid statistics retain historical formulae; undefined cases are explicit.
+- New parameter files record objective_version = fuse-v2-standard-1,
+  objective_metric and objective_transform. opt checks these attributes
+  when present and selects only finite, valid, written metrics, respecting
+  minimization/maximization. Historical unversioned parameter files remain
+  usable with a warning and rejection of known invalid sentinels and fills;
+  they are not rescored. Use idx for an explicitly chosen historical
+  parameter set, or recalibrate for comparable corrected objectives.
+- Files: runtime/metrics.f90, runtime/run_statistics.f90, driver/fuse_driver.f90,
+  driver/functn.f90, netcdf/def_params.f90, netcdf/get_fparam.f90,
+  util/fuse_fileManager.f90 and test/documentation integration. The last
+  source file retains its existing CRLF line endings (use Git
+  core.whitespace=cr-at-eol for checking the patch).
+
+### Verification and numerical differences
+
+Clean baseline: e050b9d77348f5843c6f78f41ee0e2241d047a92.
+Submodules unchanged from Task 2.4a. Linux GNU Fortran 14.2.0, CMake Release,
+NetCDF and R native regression environment. Pinned legacy executable
+unchanged. New test files are run through CTest.
+
+| Evidence | Pre-correction | Corrected |
+|---|---|---|
+| Standalone metrics_unit (27 cases) | 12 pass, 15 fail | 27 pass |
+| Debug standalone metrics_unit (-fcheck=all, invalid/zero/overflow FP traps) | Not run | 27 pass |
+| R objective_metrics (64 cases; both physics modes) | 0 pass, 64 fail against new specification | 64 pass |
+| CTest Release | Historical 2.4a suite | 9/9 pass (version, unit, fast, full, physics_mode, precipitation_phase, precipitation_transfer, time_windows, objective_metrics) |
+| Native full paired run (strict comparison with pre-2.6 baseline) | 102 PASS, 1 XFAIL | 66 PASS, 36 expected DIFF, 1 XFAIL, 0 FAIL |
+| Explicit independent transition gate | — | 103/103 comparisons pass; saved daily arrays exact |
+
+The 36 DIFF statuses are unique modern reference configurations whose
+KGE differs under the corrected equation. The independent gate examines
+all 72 modern runs including repetitions and all 31 legacy runs: raw
+NetCDF parameter/statistic arrays differ only in KGE, KGEP and the selected
+identity KGE objective in modern runs. All stored daily data agree exactly;
+all legacy parameter/statistic arrays agree exactly. Independent R formulae
+using saved flow and matched observation arrays confirm corrected KGE,
+KGEP, selected KGE, NSE, MAE and RMSE (tolerance 2e-6 scaled to account for
+the single-precision saved flows). The existing legacy phase XFAIL
+(45 mm lost at phase equality) remains unchanged. This is an intentional
+score correction, not an attempt to improve simulated hydrographs.
+
+The R test checks all five metrics with five transformations in both physics
+modes, independent raw and transformed scores, exact fixed-parameter
+trajectory parity across objective choices, missing/degenerate data,
+configuration rejection, SCE preflight/replay and invalid stored score
+filtering. The 64 pre-correction failures are tests of the combined new
+contract including objective metadata; they do not imply 64 distinct
+numerical defects. Initial test iterations identified a NetCDF float
+infinity fixture limitation (the test now uses a double observation
+variable) and an extra unwritten SCE record (the replay check distinguishes
+written from fill records). The early invalid observation check also
+prevents failure during attempted output of an infinite observation.
+
+### Additional macOS validation (26 December 2026; repository-owner reported)
+
+The first local CTest run passed seven registered tests, but it did not
+include the two new Task 2.6 tests. The subsequent git apply diagnostic
+showed that the full Task 2.6 patch had not applied because its development
+plan hunk conflicted with the local copy of this document. The owner was
+instructed to apply the verified patch excluding
+`docs/design/FUSE_stage2_plan.md`, reconfigure and rebuild with CMake
+Release, then run `ctest --test-dir cmake-build --output-on-failure`.
+The owner confirmed that all nine tests passed.
+
+| macOS acceptance gate | Result |
+|---|---|
+| Registered CTest suite after applying source/test changes | 9/9 passed (100%; owner reported) |
+| New registered tests included | metrics_unit, objective_metrics |
+| Existing registered tests included | version, fast, full, physics_mode, precipitation_phase, precipitation_transfer, time_windows |
+
+The owner supplied the overall nine-test passing result, not the individual
+timings, compiler/dependency versions, build transcript or local HEAD hash.
+The earlier seven-test transcript is not Task 2.6 acceptance evidence.
+The Linux strict before/after paired comparison and independent transition
+gate remain the numerical-reference evidence; no separate macOS strict
+paired comparison is claimed. This validation does not modify the source
+patch or any historical regression reference.
+
+The documentation was updated separately to reconcile the local development
+plan without requiring the source code patch to be applied again.
+The fork branch was fetched read-only and remained at
+`e050b9d77348f5843c6f78f41ee0e2241d047a92` at this checkpoint.
+Review the three-way merge of the updated plan against the committed
+Task 2.4a plan and preserve any local edits before staging. Commit and
+push to the owner's fork only after reviewing the complete staged diff.
+
+### Acceptance, historical references and remaining limitations
+
+- Preserve Stage 1, 2.4a and native v1 references unchanged. The normal
+  strict comparator is not loosened. New `test/regression/compare_objectives.R`
+  is an explicit transition gate for bundled identity-KGE cases, verifying
+  full saved output arrays and reference scores independently, rather than
+  globally ignoring differences. No new canonical baseline is promoted here.
+- A corrected score or transformed calibration may select different
+  parameters; recalibration is a scientific consequence, not a fixed-
+  parameter trajectory regression. The current integration tests cover
+  serial runs and short SCE replay, not long calibration convergence,
+  derivative correctness, distributed/MPI objective aggregation, or
+  all possible transformed-series numerical extremes.
+- Historical unversioned sentinel values are inherently ambiguous if a true
+  old objective equals a sentinel; no automatic rescoring. Transform metadata
+  compares strings literally (equivalent spellings may require explicit idx
+  or recalibration). Invalid SCE trials fail rather than receive a penalty;
+  a different optimizer invalid-trial policy would require a separate decision.
+- Debug floating-point-trap coverage is limited to standalone kernels;
+  the full model was verified in Linux Release and the owner reported the
+  nine registered macOS tests passing. Strict before/after numerical
+  reference comparison was verified on Linux only. The inherited findings
+  in 2.5 and 2.7 remain open limitations by explicit decision, and the
+  other audit checkpoints remain separate. No commit or push by assistant.

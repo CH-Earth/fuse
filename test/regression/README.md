@@ -301,3 +301,35 @@ documentary comment lines; no arbitrary date changes are ignored.
 It still checks exact daily arrays and parameter/statistic values in
 strict mode. Historical reference directories, legacy controls and case
 definitions must not be rewritten or automatically promoted.
+
+### Task 2.6 objective arithmetic
+
+The `metrics_unit` CTest checks the standalone Fortran metrics; the
+`objective_metrics` CTest compares each metric and transformation with an
+independent R oracle in both physics modes, tests missing/degenerate data,
+SCE failure and replay, and checks exact fixed-parameter trajectory parity
+across objectives. They may be run using:
+
+```sh
+ctest --test-dir cmake-build -R 'metrics_unit|objective_metrics' --output-on-failure
+Rscript test/regression/objective_metrics.R /path/to/new/objective-tests
+```
+
+Do not replace historical scores. Since standard Pearson normalization
+changes KGE/KGEP, an exact comparison with a pre-2.6 reference is expected to
+report score differences (not changed hydrology). Use the explicit
+transition gate for the current bundled identity-KGE full paired cases:
+
+```sh
+Rscript test/regression/run.R /path/to/new/after --full \
+  --legacy /path/to/fuse-legacy --compare /path/to/pre26-paired
+Rscript test/regression/compare_objectives.R /path/to/pre26-paired \
+  /path/to/new/after /path/to/new/objective-comparison.csv
+```
+
+The second command requires exact equality of every saved daily array and
+all parameter/statistic arrays except modern KGE, KGEP and the selected
+KGE objective, independently checking the new scores from the saved
+observation and runoff arrays. All historical legacy results remain exact.
+The normal strict reference comparison is unchanged; the transition gate
+is deliberately separate and specific to the bundled identity-KGE cases.

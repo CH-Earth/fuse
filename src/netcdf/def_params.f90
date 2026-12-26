@@ -1,6 +1,8 @@
 MODULE DEF_PARAMS_MODULE
 
   USE nrtype                                            ! variable types, etc.
+  use metrics, only: objective_version
+  use fuse_fileManager, only: METRIC, TRANSFO
 
   implicit none
 
@@ -94,6 +96,13 @@ MODULE DEF_PARAMS_MODULE
     ierr = NF_PUT_ATT_TEXT(ncid_out, NF_GLOBAL, "fuse_git_branch", len_trim(FUSE_GITBRANCH), trim(FUSE_GITBRANCH)); call HANDLE_ERR(ierr)
     ierr = NF_PUT_ATT_TEXT(ncid_out, NF_GLOBAL, "fuse_git_hash",   len_trim(FUSE_GITHASH),   trim(FUSE_GITHASH));   call HANDLE_ERR(ierr)
   
+    ierr = NF_PUT_ATT_TEXT(ncid_out, NF_GLOBAL, "objective_version", len(objective_version), objective_version)
+    call HANDLE_ERR(ierr)
+    ierr = NF_PUT_ATT_TEXT(ncid_out, NF_GLOBAL, "objective_metric", len_trim(METRIC), trim(METRIC))
+    call HANDLE_ERR(ierr)
+    ierr = NF_PUT_ATT_TEXT(ncid_out, NF_GLOBAL, "objective_transform", len_trim(TRANSFO), trim(TRANSFO))
+    call HANDLE_ERR(ierr)
+
   ! end definitions and close file
   IERR = NF_ENDDEF(ncid_out); CALL HANDLE_ERR(IERR)
   IERR = NF_CLOSE(ncid_out); CALL HANDLE_ERR(IERR)

@@ -13,6 +13,9 @@ PROGRAM DISTRIBUTED_DRIVER
 ! ---------------------------------------------------------------------------------------
 ! data types
 USE nrtype                                                ! variable types, etc.
+use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+use metrics, only: get_metric
+use fuse_globaldata, only: NA_VALUE
 USE info_types, only: cli_options                         ! command line interface options
 USE info_types, only: fuse_info                           ! info structure (includes "everything")
 USE work_types, only: fuse_work                           ! structures that depend on nState/nPar 
@@ -53,6 +56,7 @@ REAL(WP), DIMENSION(:), ALLOCATABLE    :: APAR    ! model parameter set
 
 ! function  evaluation
 REAL(WP)                               :: METRIC_VAL      ! sim-obs differences
+real(wp), allocatable                  :: observed_sample(:)
 
 ! model output
 LOGICAL(LGT)                           :: OUTPUT_FLAG     ! .TRUE. = write time series output
@@ -114,7 +118,20 @@ if(err/=0) stop trim(message)
 ! read streamflow observations on their native evaluation time axis
 call read_qobs_data(info, info%qobs_time%eval_beg, size(work%obs%q_eval,2), &
                     work%obs%q_eval, err, message)
-if(err/=0) stop trim(message)
+if(err/=0) error stop trim(message)
+
+! Validate the fixed observation sample before running the model. Declared
+! missing values (including normalized NaN) are permitted, but other
+! negative or nonfinite observations are not valid streamflow.
+observed_sample=pack(work%obs%q_eval(1,:),work%obs%q_eval(1,:)/=real(NA_VALUE,wp))
+if (.not.all(ieee_is_finite(observed_sample))) error stop 'nonfinite observed flow not declared missing'
+if (any(observed_sample<0._wp)) error stop 'negative observed flow not declared missing'
+if (trim(info%config%cli_opts%runmode)=='sce') then
+  ! A perfect simulation must have a defined objective on this sample.
+  metric_val=get_metric(info%config%metric,observed_sample,observed_sample,info%config%transfo)
+  if (.not.ieee_is_finite(metric_val)) error stop 'Undefined calibration objective on observation sample'
+endif
+deallocate(observed_sample)
 
 ! ----- set initial counters ------------------------------------------------------------
 

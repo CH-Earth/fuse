@@ -36,6 +36,7 @@ contains
   USE fuse_fileManager,only: METRIC, TRANSFO            ! metric and transformation requested in the filemanager
   ! FUSE modules
   USE metrics                                           ! available metrics and transformations
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   USE time_windows_module, only: time_boundary_tolerance
   USE multiforce, only: NA_VALUE                        ! model forcing structure (temporally constant)
 
@@ -63,16 +64,12 @@ contains
   REAL(WP), DIMENSION(:), ALLOCATABLE    :: QSIM_AVAIL  ! simulated runoff - only time steps with QOBS available
   REAL(WP), DIMENSION(:), ALLOCATABLE    :: DOBS        ! observed runoff anomalies
   REAL(WP), DIMENSION(:), ALLOCATABLE    :: DSIM        ! simulated runoff anomalies
-  REAL(WP), DIMENSION(:), ALLOCATABLE    :: RAWD        ! observed-simulated differences in flow
-  REAL(WP), DIMENSION(:), ALLOCATABLE    :: LOGD        ! observed-simulated differences in LOG flow
   REAL(WP)                               :: XB_OBS      ! mean observed runoff
   REAL(WP)                               :: XB_SIM      ! mean simulated runoff
   REAL(WP)                               :: SS_OBS      ! sum of squared observed runoff anomalies
   REAL(WP)                               :: SS_SIM      ! sum of squared simulated runoff anomalies
   REAL(WP)                               :: SS_LOBS     ! sum of squared lagged differences in observed runoff
   REAL(WP)                               :: SS_LSIM     ! sum of squared lagged differences in simulated runoff
-  REAL(WP)                               :: SS_RAW      ! sum of squared differences in observed - simulated
-  REAL(WP)                               :: SS_LOG      ! sum of squared differences in LOG observed - LOG simulated
   REAL(WP)                               :: NO_ZERO     ! avoid divide by zero
   REAL(WP)                               :: tolerance   ! tolerance for time-bound comparisons
   REAL(WP)                               :: obs_start   ! start of current q_obs interval
@@ -202,115 +199,92 @@ contains
 
   endif
 
-  ! check for missing QOBS values
-  QOBS_MASK = QOBS.ne.REAL(NA_VALUE, KIND(WP)) ! find the time steps for which QOBS is available
-  NUM_AVAIL = COUNT(QOBS_MASK) ! number of time steps for which QOBS is available
-  
+  ! The mask is defined by observations alone (NetCDF reader normalizes
+  ! declared missing observations and NaN). Invalid simulations cannot
+  ! change the evaluation sample or silently improve the objective.
+  QOBS_MASK = QOBS /= REAL(NA_VALUE, KIND(WP))
+  NUM_AVAIL = COUNT(QOBS_MASK)
   if(isPrint)then
     PRINT *, 'Number of time steps in evaluation period (EP) = ', NS
     PRINT *, 'Number of time steps with observed streamflow in EP = ', NUM_AVAIL
   endif
-  
-  IF (NUM_AVAIL.EQ.0) THEN
-  
-    PRINT *, 'Skiping computation of error statistics because no observed streamflow data'
-    work%run%stats%NASH_SUTT=-9999
-    work%run%stats%RAW_RMSE=-9999
-    work%run%stats%KGE=-9999
-    work%run%stats%METRIC_VAL=-9999
-  
-  ELSE
-  
-    ! extract elements from QOBS and QSIM for time steps with QOBS available
-    ALLOCATE(QOBS_AVAIL(NUM_AVAIL),QSIM_AVAIL(NUM_AVAIL),DOBS(NUM_AVAIL),DSIM(NUM_AVAIL),RAWD(NUM_AVAIL),LOGD(NUM_AVAIL),STAT=IERR)
-    if (ierr /= 0)then
-      message=trim(message)//'PROBLEM ALLOCATING SPACE FOR AVAILABLE DATA'
-      return
-    endif
-  
-    QOBS_AVAIL=PACK(QOBS,QOBS_MASK,QOBS_AVAIL)  ! moves QOBS time steps indicated by QOBS_MASK to QOBS_AVAIL,
-                                                ! if no values is missing (i.e. NS = NUM_AVAIL) then QOBS_AVAIL
-                                                ! should be a copy of QOBS
-    QSIM_AVAIL=PACK(QSIM,QOBS_MASK,QSIM_AVAIL)  ! moves QSIM time steps indicated by QOBS_MASK to QSIM_AVAIL
-                                                ! if no values is missing (i.e. NS = NUM_AVAIL) then QSIM_AVAIL
-                                                ! should be a copy of QSIM
-                                                                   
-    ! compute mean
-    XB_OBS  = SUM(QOBS_AVAIL(:)) / INT(NUM_AVAIL, KIND(WP))
-    XB_SIM  = SUM(QSIM_AVAIL(:)) / INT(NUM_AVAIL, KIND(WP))
-    
-    ! define NO_ZERO as 1% of the observed mean flow
-    NO_ZERO = XB_OBS/100
-  
-    ! compute the sum of squares of simulated and observed vectors
-    DOBS(:) = QOBS_AVAIL(:) - XB_OBS
-    DSIM(:) = QSIM_AVAIL(:) - XB_SIM
-    SS_OBS  = DOT_PRODUCT(DOBS,DOBS)  ! = SUM( DOBS(:)*DOBS(:) )
-    SS_SIM  = DOT_PRODUCT(DSIM,DSIM)  ! = SUM( DSIM(:)*DSIM(:) )
-  
-    ! compute the sum of squares of lagged differences
-    SS_LOBS = DOT_PRODUCT(DOBS(2:NUM_AVAIL),DOBS(1:NUM_AVAIL-1))
-    SS_LSIM = DOT_PRODUCT(DSIM(2:NUM_AVAIL),DSIM(1:NUM_AVAIL-1))
-    ! compute sum of squared differences between model and observations
-    RAWD(:) = QSIM_AVAIL(:) - QOBS_AVAIL(:)
-    LOGD(:) = LOG(QSIM_AVAIL(:)+NO_ZERO) - LOG(QOBS_AVAIL(:)+NO_ZERO)
-    SS_RAW  = DOT_PRODUCT(RAWD,RAWD)  ! = SUM( RAWD(:)*RAWD(:) )
-    SS_LOG  = DOT_PRODUCT(LOGD,LOGD)  ! = SUM( LOGD(:)*LOGD(:) )
-    
-    
-  
-    ! ---------------------------------------------------------------------------------------
-    ! (2) COMPUTE ERROR STATISTICS
-    ! ---------------------------------------------------------------------------------------
-    ! compute the mean
-    work%run%stats%QOBS_MEAN = XB_OBS
-    work%run%stats%QSIM_MEAN = XB_SIM
-    ! compute the coefficient of variation
-    work%run%stats%QOBS_CVAR = SQRT( SS_OBS / INT(NUM_AVAIL-1, KIND(WP)) ) / (XB_OBS+NO_ZERO)
-    work%run%stats%QSIM_CVAR = SQRT( SS_SIM / INT(NUM_AVAIL-1, KIND(WP)) ) / (XB_SIM+NO_ZERO)
-    ! compute the lag-1 correlation coefficient
-    work%run%stats%QOBS_LAG1 = SS_LOBS / (SQRT(SS_OBS*SS_OBS)+NO_ZERO)
-    work%run%stats%QSIM_LAG1 = SS_LSIM / (SQRT(SS_SIM*SS_SIM)+NO_ZERO)
-    
-    ! Compute RMSE using the metrics module
-    work%run%stats%RAW_RMSE = get_RMSE(QOBS_AVAIL, QSIM_AVAIL, '1')   ! No transformation
-      
-    ! Compute log RMSE using the metrics module
-    work%run%stats%LOG_RMSE = get_RMSE(QOBS_AVAIL, QSIM_AVAIL, 'log') ! Log transformation
-  
-    ! Compute NSE using the metrics module
-    work%run%stats%NASH_SUTT = get_NSE(QOBS_AVAIL, QSIM_AVAIL, '1')   ! No transformation
-    
-    ! Compute KGE using the metrics module
-    work%run%stats%KGE = get_KGE(QOBS_AVAIL, QSIM_AVAIL, '1')         ! No transformation
-  
-    ! Compute KGEp using the metrics module
-    work%run%stats%KGEP = get_KGEP(QOBS_AVAIL, QSIM_AVAIL, '1')       ! No transformation
-    
-    ! Compute MAE using the metrics module
-    work%run%stats%MAE = get_MAE(QOBS_AVAIL, QSIM_AVAIL, '1')         ! No transformation
-    
-    ! Savethe metric chosen as objective function
-    select case(METRIC)
-      case ("KGE");  work%run%stats%METRIC_VAL = work%run%stats%KGE
-      case ("KGEP"); work%run%stats%METRIC_VAL = work%run%stats%KGEP
-      case ("NSE");  work%run%stats%METRIC_VAL = work%run%stats%NASH_SUTT
-      case ("RMSE"); work%run%stats%METRIC_VAL = work%run%stats%RAW_RMSE
-      case ("MAE");  work%run%stats%METRIC_VAL = work%run%stats%MAE
-      case default
-        message=trim(message)//'The requested metric is not available for calibration'
-        ierr=10; return
-    end select
 
-    ! ---------------------------------------------------------------------------------------
-    DEALLOCATE(QOBS,QOBS_AVAIL,QSIM,QSIM_AVAIL,DOBS,DSIM,RAWD,LOGD,STAT=IERR)
-    if (ierr /= 0)then
-      message=trim(message)//'PROBLEM DEALLOCATING SPACE'
-      return
+  ! Reset every performance statistic on every evaluation, including
+  ! no-data forward runs and undefined individual metrics.
+  work%run%stats%QOBS_MEAN = invalid_metric()
+  work%run%stats%QSIM_MEAN = invalid_metric()
+  work%run%stats%QOBS_CVAR = invalid_metric()
+  work%run%stats%QSIM_CVAR = invalid_metric()
+  work%run%stats%QOBS_LAG1 = invalid_metric()
+  work%run%stats%QSIM_LAG1 = invalid_metric()
+  work%run%stats%RAW_RMSE = invalid_metric()
+  work%run%stats%LOG_RMSE = invalid_metric()
+  work%run%stats%NASH_SUTT = invalid_metric()
+  work%run%stats%KGE = invalid_metric()
+  work%run%stats%KGEP = invalid_metric()
+  work%run%stats%MAE = invalid_metric()
+  work%run%stats%METRIC_VAL = invalid_metric()
+
+  if (.not.all(ieee_is_finite(QSIM))) then
+    message=trim(message)//'nonfinite simulated flow in evaluation period'
+    ierr=10; return
+  endif
+  if (any(QSIM < 0._wp)) then
+    message=trim(message)//'negative simulated flow in evaluation period'
+    ierr=10; return
+  endif
+
+  if (NUM_AVAIL == 0) then
+    print *, 'No observed streamflow data; performance statistics undefined'
+  else
+    QOBS_AVAIL=pack(QOBS,QOBS_MASK)
+    QSIM_AVAIL=pack(QSIM,QOBS_MASK)
+    if (.not.all(ieee_is_finite(QOBS_AVAIL))) then
+      message=trim(message)//'nonfinite observed flow not declared missing'
+      ierr=10; return
     endif
-  
-  END IF
-  
+    if (any(QOBS_AVAIL < 0._wp)) then
+      message=trim(message)//'negative observed flow not declared missing'
+      ierr=10; return
+    endif
+
+    ! Preserve the historical ancillary CV and lag-1 definitions (including
+    ! their offset and packed-row convention), but avoid degenerate divisions.
+    XB_OBS=sum(QOBS_AVAIL)/real(NUM_AVAIL,wp)
+    XB_SIM=sum(QSIM_AVAIL)/real(NUM_AVAIL,wp)
+    NO_ZERO=XB_OBS/100._wp
+    DOBS=QOBS_AVAIL-XB_OBS
+    DSIM=QSIM_AVAIL-XB_SIM
+    SS_OBS=dot_product(DOBS,DOBS)
+    SS_SIM=dot_product(DSIM,DSIM)
+    work%run%stats%QOBS_MEAN=XB_OBS
+    work%run%stats%QSIM_MEAN=XB_SIM
+    if (NUM_AVAIL > 1) then
+      if (XB_OBS+NO_ZERO > 0._wp) &
+        work%run%stats%QOBS_CVAR=sqrt(SS_OBS/real(NUM_AVAIL-1,wp))/(XB_OBS+NO_ZERO)
+      if (XB_SIM+NO_ZERO > 0._wp) &
+        work%run%stats%QSIM_CVAR=sqrt(SS_SIM/real(NUM_AVAIL-1,wp))/(XB_SIM+NO_ZERO)
+      SS_LOBS=dot_product(DOBS(2:NUM_AVAIL),DOBS(1:NUM_AVAIL-1))
+      SS_LSIM=dot_product(DSIM(2:NUM_AVAIL),DSIM(1:NUM_AVAIL-1))
+      if (SS_OBS > 0._wp) work%run%stats%QOBS_LAG1=SS_LOBS/(sqrt(SS_OBS*SS_OBS)+NO_ZERO)
+      if (SS_SIM > 0._wp) work%run%stats%QSIM_LAG1=SS_LSIM/(sqrt(SS_SIM*SS_SIM)+NO_ZERO)
+    endif
+
+    ! Summary statistics are raw, except the separately named log RMSE.
+    work%run%stats%RAW_RMSE = stored_score(get_RMSE(QOBS_AVAIL,QSIM_AVAIL,'1'))
+    work%run%stats%LOG_RMSE = stored_score(get_RMSE(QOBS_AVAIL,QSIM_AVAIL,'log'))
+    work%run%stats%NASH_SUTT = stored_score(get_NSE(QOBS_AVAIL,QSIM_AVAIL,'1'))
+    work%run%stats%KGE = stored_score(get_KGE(QOBS_AVAIL,QSIM_AVAIL,'1'))
+    work%run%stats%KGEP = stored_score(get_KGEP(QOBS_AVAIL,QSIM_AVAIL,'1'))
+    work%run%stats%MAE = stored_score(get_MAE(QOBS_AVAIL,QSIM_AVAIL,'1'))
+
+    ! The selected objective, unlike the raw summaries, honors TRANSFO.
+    work%run%stats%METRIC_VAL = stored_score(get_metric(METRIC,QOBS_AVAIL,QSIM_AVAIL,TRANSFO))
+  endif
+
+  if (.not.ieee_is_finite(work%run%stats%METRIC_VAL)) &
+    print *, 'Selected objective is undefined: ',trim(METRIC),' / ',trim(TRANSFO)
+
   if(isPrint)then
     PRINT *, 'NSE = ',          work%run%stats%NASH_SUTT
     PRINT *, 'KGE = ',          work%run%stats%KGE
@@ -321,6 +295,15 @@ contains
     PRINT *, 'METRIC_VAL [Metric:',METRIC,' / Transfo:',TRANSFO,'] =',   work%run%stats%METRIC_VAL
   endif
  
+  contains
+    real(wp) function stored_score(value) result(score)
+      real(wp), intent(in) :: value
+      score=invalid_metric()
+      if (.not.ieee_is_finite(value)) return
+      if (abs(value)>real(huge(0._MSP),wp)) return
+      score=value
+    end function stored_score
+
   END SUBROUTINE compute_performance_stats
  
   ! ----------------------------------------------------------------------------------------
