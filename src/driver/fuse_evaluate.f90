@@ -540,7 +540,7 @@ MODULE fuse_evaluate_module
                     ierr, cmessage)
     if (ierr /= 0) then; message = trim(message)//trim(cmessage); return; end if
 
-    call check_routing(work%step%route%q_routed, ierr, cmessage)
+    call check_routing(work%step%route%q_routed, dt_full, ierr, cmessage)
     if (ierr /= 0) then; message = trim(message)//trim(cmessage); return; end if
 
     ! -----------------------------------------------------------------------------------
@@ -648,15 +648,13 @@ MODULE fuse_evaluate_module
     ! -----------------------------------------------------------------------------------
     ! -----------------------------------------------------------------------------------
    
-    subroutine check_routing(q_routed, ierr, message) 
+    subroutine check_routing(q_routed, dt, ierr, message)
     
     real(wp)               , intent(in)    :: q_routed
-      
+    real(wp)               , intent(in)    :: dt
     integer(i4b)           , intent(out)   :: ierr
     character(*)           , intent(out)   :: message
 
-    ierr    = 0
-    message = "check_force/"
     ierr    = 0
     message = "check_routing/"
 
@@ -667,7 +665,9 @@ MODULE fuse_evaluate_module
       ierr=1; return
     end if
 
-    if (q_routed > 1000._wp) then
+    ! Apply the sanity check to runoff depth over the model timestep
+    ! (q_routed [mm/day] * dt [day]).
+    if (q_routed * dt > 1000._wp) then
       message=trim(message)//'Q_ROUTED is enormous'
       ierr=1; return
     end if
