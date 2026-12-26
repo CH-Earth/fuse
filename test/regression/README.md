@@ -28,7 +28,7 @@ The build calls make -C build all. Use a configured Fortran build environment wi
 - --legacy PATH adds 31 historical pairs in the full run. Use a separate checkout pinned to 3df37245c30a9ec7227d92b7ff33242ab937f862. The script does not fetch, check out, commit or push. Check the actual revisions in build.json. The archived modern commit is cd927835450192d2f1849c66f3abf95ced2dc6a3. Check git diff --stat cd92783 HEAD before attributing a difference to compiler or platform.
 - --compare DIR reports numeric differences against the named archive as DIFF. These differences do not fail the command. Changed cases, input series, time axes, configuration files, variable inventories, masks and failed repeat checks are errors. The archive must contain all requested cases and implementations.
 - --reference DIR rejects numerical differences as well. Use it with a reviewed R baseline from the same machine and toolchain. Only one comparison option can be used. Omit both to generate a candidate without an external reference.
-- PASS means the applicable checks passed. FAIL is unexpected and the runner exits nonzero. XFAIL identifies the exact phase-threshold loss, the direct swe_tot output stop or the known final-chunk-only output. A change in these failure signatures requires review. An empty errors.json does not mean all physical checks passed.
+- PASS means the applicable checks passed. FAIL is unexpected and the runner exits nonzero. XFAIL identifies the legacy phase-threshold loss, the direct swe_tot output stop or the known final-chunk-only output. FIXED identifies the independently checked modern phase correction against the historical phase-loss baseline (only that fixture may change). A change in these failure signatures requires review. An empty errors.json does not mean all physical checks passed.
 
 ## Full baseline and subsequent tests
 
@@ -74,7 +74,7 @@ plot(as.Date(a$time, origin="1950-01-01"), a$q_routed, type="l",
 
 analyze.R RUN [NEW_REPORT_DIRECTORY] creates a separate report, defaulting to RUN-report. It works with both modern-only and paired runs, including the archived Linux directory. It writes diagnostics.pdf, checks.json and applicable CSV tables. Water and land budgets use beginning-of-day stores, hence omit the final flux. Land balance uses the Stage 1 precipitation gradient 1.732 per km. The canopy case lacks all necessary canopy outputs and is excluded from the land budget. The independent gamma check uses the Stage 1 delay of 1.823 days. The field KGE check uses records 731–4413. Revise these diagnostics if adding cases with different timing, gradient or delay. Synthetic observation scores have no physical interpretation.
 
-The full report includes event totals, paired state and flux comparisons, parameter correspondence, time-step refinement and physical checks. The phase test should show 45 mm missing under the original equations. The no-snow pulse should deliver all 45 mm. The report checks bypass identities, matched inputs, shared parameter exports and monotone Euler convergence. The runner and report deliberately distinguish reproduced defects from scientific acceptance.
+The full report includes event totals, paired state and flux comparisons, parameter correspondence, time-step refinement and physical checks. The modern phase test should deliver exactly 45 mm as rain; the untouched legacy executable and historical archives demonstrate the 45 mm loss. The no-snow pulse should deliver all 45 mm. The report checks bypass identities, matched inputs, shared parameter exports and monotone Euler convergence. The runner and report deliberately distinguish reproduced defects from scientific acceptance.
 
 ## Validation of this R port
 
@@ -117,3 +117,25 @@ replay and a single SCE callback. It separately records the existing F02
 no-snow rainfall loss and SCE output-handle finalization as XFAIL. The full
 original-mode runner additionally requires the expected effective-mode log and
 NetCDF provenance; its case definitions remain unchanged.
+
+
+## Stage 2.2a: hard rain–snow phase boundary
+
+Original physics now assigns snowfall for band temperature strictly below
+PXTEMP and rainfall at or above PXTEMP. Differentiable snow partitioning
+is unchanged. The legacy executable is unchanged. Run the independent
+four-case precipitation/SWE ledger (flat and mixed elevation bands,
+multiplicative and additive errors, adjacent float32 temperatures,
+rain-on-snow and melt):
+
+```bash
+Rscript test/regression/precipitation_phase.R "$FUSE_REG/runs/phase_$(date +%Y%m%d_%H%M%S)"
+```
+
+An older reference with the exact 45 mm phase-loss signature is retained.
+Only its modern phase case is eligible for FIXED, requiring full delivery
+of the pulse and zero SWE; all strict configuration, input, parameter, mask
+and pre-event comparisons remain in force. Differences are recorded in
+differences.csv. Modern phase repeats are compared exactly; the legacy
+phase remains XFAIL. Against an already corrected reference the modern
+phase is checked exactly like every other passing case.

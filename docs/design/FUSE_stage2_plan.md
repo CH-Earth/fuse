@@ -179,3 +179,15 @@ with --compare for diagnostic coverage, not an unapproved full native baseline.
 No Mac execution occurred here. This is a replacement patch for the clean starting revision, not an incremental patch over the superseded TOML proposal. No commit, push, upstream change, or reference
 promotion occurred. Suggested commit message after review:
 `Make FUSE physics pathway selection explicit and validate supported configurations`.
+
+### Task 2.2a checkpoint
+
+Original snow partition: retain strict snowfall below PXTEMP and assign
+equality to rainfall. The new four-case independent precipitation/SWE ledger
+checks threshold-adjacent float32 temperatures, flat and mixed bands,
+multiplicative and additive corrections, accumulation, rain-on-snow and
+melt. All four fail with the Task 2.1 executable; all four pass after the
+one-line correction (maximum ledger residual 1.51e-6 mm). Preserve historical
+references and the legacy phase XFAIL; the corrected modern phase case is
+explicitly identified as FIXED only against the known historical signature.
+No change to differentiable snow or the legacy executable.

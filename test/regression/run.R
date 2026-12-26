@@ -103,13 +103,16 @@ simulate <- function(w,exe,cfg,legacy) {
   }
   if (grepl("no_routing",cfg$tuple)) stopifnot(identical(x$q_instnt,x$q_routed))
   if (isTRUE(cfg$pulse)) stopifnot(sum(x$ppt)==45,identical(x$ppt,x$eff_ppt))
-  if (isTRUE(cfg$phase)) stopifnot(x$ppt[21]==45,x$eff_ppt[21]==0,x$swe_tot[22]==0)
+  if (isTRUE(cfg$phase)) {
+    stopifnot(x$ppt[21]==45,all(x$swe_tot==0))
+    if (legacy) stopifnot(all(x$eff_ppt==0)) else stopifnot(identical(x$ppt,x$eff_ppt))
+  }
   saveRDS(x,"daily.rds")
   unlink(f)
   NULL
 }
 
-compare_run <- function(w,baseline,exact) {
+compare_run <- function(w,baseline,exact,phase_fix=FALSE) {
   for (pattern in c("Decisions","Numerix","Constraints","control","input_info")) {
     a <- list.files(w,pattern)
     b <- list.files(baseline,pattern)
@@ -121,6 +124,19 @@ compare_run <- function(w,baseline,exact) {
   pa <- read_params(w)
   pb <- read_params(baseline)
   if (!setequal(names(a),names(b)) || !setequal(names(pa),names(pb))) stop("Variable inventory changed")
+  # A historical phase-loss baseline is deliberately retained. Only the
+  # corrected modern phase fixture may differ, and only downstream of the
+  # event. Inputs, physical parameters, time axis, and pre-event hydrology
+  # must still agree exactly. The new physical check is enforced in simulate().
+  if (phase_fix) {
+    stopifnot(b$ppt[21]==45,all(b$eff_ppt==0),all(b$swe_tot==0),
+              identical(a$ppt,a$eff_ppt),all(a$swe_tot==0))
+    pars <- grep("^[A-Z]",names(pa),value=TRUE)
+    stopifnot(all(vapply(pars,function(k) identical(pa[[k]],pb[[k]],num.eq=FALSE),logical(1))))
+    diagnostics <- words("num_funcs numjacobian sub_accept sub_reject sub_noconv max_iterns")
+    for (k in setdiff(names(a),diagnostics))
+      if (!identical(a[[k]][1:20],b[[k]][1:20],num.eq=FALSE)) stop("Pre-event phase difference: ",k)
+  }
   names(pa) <- paste0("meta.",names(pa))
   names(pb) <- paste0("meta.",names(pb))
   a <- c(a,pa)
@@ -139,7 +155,7 @@ compare_run <- function(w,baseline,exact) {
   tab <- do.call(rbind,delta)
   if (is.null(tab)) return(0L)
   write.csv(tab,path(w,"differences.csv"),row.names=FALSE)
-  if (exact || any(tab$variable %in% c("time","q_obs","temp","pet","ppt")))
+  if ((exact && !phase_fix) || any(tab$variable %in% c("time","q_obs","temp","pet","ppt")))
     stop("Changed ",paste(tab$variable,collapse=", "))
   nrow(tab)
 }
@@ -159,17 +175,24 @@ for (label in names(trees)) {
       id <- path(label,paste0(k,suffix))
       w <- path(out,id)
       changed <- 0L
+      phase_fix <- FALSE
       result <- tryCatch({
         reason <- simulate(w,exe,cfg,legacy)
         if (is.null(reason)) {
-          if (suffix!="") changed <- compare_run(w,path(base,k),TRUE) else
-            if (!is.null(ref)) changed <- compare_run(w,path(ref,label,k),strict)
-          if (isTRUE(cfg$phase)) reason <- "45 mm lost at phase equality"
+          if (suffix!="") changed <- compare_run(w,path(base,k),TRUE) else if (!is.null(ref)) {
+            baseline <- path(ref,label,k)
+            if (!legacy && isTRUE(cfg$phase)) {
+              archived <- daily(baseline)
+              phase_fix <- archived$ppt[21]==45 && all(archived$eff_ppt==0) && all(archived$swe_tot==0)
+            }
+            changed <- compare_run(w,baseline,strict,phase_fix)
+          }
+          if (legacy && isTRUE(cfg$phase)) reason <- "45 mm lost at phase equality"
         }
         if (!is.null(reason)) {
           expected[[id]] <- reason
           "XFAIL"
-        } else if (changed>0) "DIFF" else "PASS"
+        } else if (phase_fix) "FIXED" else if (changed>0) "DIFF" else "PASS"
       },error=function(e) {
         errors[[id]] <<- conditionMessage(e)
         "FAIL"
