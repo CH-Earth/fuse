@@ -2,6 +2,10 @@
 
 The R scripts run the unmodified serial Fortran executables. The only R package dependencies are ncdf4 and jsonlite. The 36 experiment definitions in cases.json are unchanged from the Stage 1 distribution. Read the technical report in FUSE_stage1_report.md for the original baseline, scientific rationale and known discrepancies. Use the commands below for this version.
 
+## Selecting a CMake build
+
+Use `Rscript test/regression/run.R NEW_OUTPUT --exe out/release` or pass the full path to `fuse.exe`. This selects only the modern executable. The legacy checkout still supplies its own `bin/fuse.exe`. Do not combine `--exe` with the Make-only `--build` option. See [BUILDING.md](../../BUILDING.md) for CTest and strict comparisons.
+
 ## First run on a Mac
 
 From the root of the feature branch, install any missing R packages and initialize the FUSE dependencies.

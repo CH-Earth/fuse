@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# Usage: Rscript test/regression/run.R OUTPUT [--build] [--full]
+# Usage: Rscript test/regression/run.R OUTPUT [--build | --exe FILE_OR_DIR] [--full]
 #        [--legacy TREE] [--reference DIR | --compare DIR]
 here <- dirname(normalizePath(sub("^--file=","",grep("^--file=",commandArgs(),value=TRUE)[1])))
 source(file.path(here,"io.R"))
@@ -11,21 +11,25 @@ if (!length(args) || startsWith(args[1],"--"))
 out <- path.expand(args[1])
 args <- args[-1]
 build <- full <- strict <- FALSE
-legacy_dir <- ref <- NULL
+legacy_dir <- ref <- selected <- NULL
 while (length(args)) {
   flag <- args[1]
   args <- args[-1]
   if (flag=="--build") build <- TRUE else if (flag=="--full") full <- TRUE else {
-    if (!flag %in% c("--legacy","--reference","--compare") || !length(args)) stop("Invalid option ",flag)
+    if (!flag %in% c("--exe","--legacy","--reference","--compare") || !length(args)) stop("Invalid option ",flag)
     loc <- normalizePath(args[1],mustWork=TRUE)
     args <- args[-1]
-    if (flag=="--legacy") legacy_dir <- loc else {
+    if (flag=="--exe") {
+      if (!is.null(selected)) stop("Supply --exe only once")
+      selected <- if (dir.exists(loc)) path(loc,"fuse.exe") else loc
+    } else if (flag=="--legacy") legacy_dir <- loc else {
       if (!is.null(ref)) stop("Choose one comparison mode")
       ref <- loc
       strict <- flag=="--reference"
     }
   }
 }
+if (build && !is.null(selected)) stop("Choose --build or --exe")
 Sys.setenv(OMP_NUM_THREADS="1")
 cases <- json(path(here,"cases.json"))
 if (!full) cases <- Filter(function(x) isTRUE(x$fast),cases)
@@ -39,7 +43,7 @@ out <- normalizePath(out)
 save_json(cases,path(out,"cases.json"))
 writeLines(capture.output(sessionInfo()),path(out,"session.txt"))
 
-setup <- function(repo,base) {
+setup <- function(repo,base,exe=NULL) {
   prev <- setwd(repo)
   on.exit(setwd(prev))
   if (build) {
@@ -47,13 +51,13 @@ setup <- function(repo,base) {
     if (system2("make",c("-C","build","all"),stdout=log,stderr=log)!=0)
       stop("Build failed. See ",log)
   }
-  exe <- path(repo,"bin","fuse.exe")
-  if (file.access(exe,1)!=0) stop("Missing executable ",exe,". Use --build")
+  if (is.null(exe)) exe <- path(repo,"bin","fuse.exe")
+  if (dir.exists(exe) || file.access(exe,1)!=0) stop("Missing executable ",exe)
   git <- function(...) system2("git",c(...),stdout=TRUE)
   save_json(list(commit=git("rev-parse","HEAD"),branch=git("branch","--show-current"),
                  status=git("status","--short"),modules=git("submodule","status"),
                  compiler=if(nzchar(Sys.which("gfortran"))) system2("gfortran","--version",stdout=TRUE)[1] else "unknown",
-                 built_here=build,exe_md5=unname(tools::md5sum(exe)),netcdf=nc_version(),
+                 built_here=build,executable=exe,exe_md5=unname(tools::md5sum(exe)),netcdf=nc_version(),
                  platform=R.version$platform,threads=1),path(base,"build.json"))
   exe
 }
@@ -166,7 +170,7 @@ if (!is.null(legacy_dir)) trees$legacy <- legacy_dir
 for (label in names(trees)) {
   base <- path(out,label)
   dir.create(base)
-  exe <- setup(trees[[label]],base)
+  exe <- setup(trees[[label]],base,if (label=="modern") selected else NULL)
   legacy <- label=="legacy"
   for (k in names(cases)) {
     cfg <- cases[[k]]
