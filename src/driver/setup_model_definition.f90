@@ -75,6 +75,10 @@ contains
   CALL SELECTMODL(FMODEL_ID, ERR=ERR, MESSAGE=CMESSAGE) ! FMODEL_ID is intent(in)
   if (err/=0)then; message=trim(message)//trim(cmessage); err=20; return; endif
 
+  ! Validate the physics pathway before allocating work or creating output files.
+  call validate_physics_mode(info, err, cmessage)
+  if (err/=0)then; message=trim(message)//trim(cmessage); return; endif
+
   ! Define list of states and fluxes for the current model
   ! NOTE: these definitions are global, so OK to be stored in a shared module
   CALL ASSIGN_STT()        ! state definitions are stored in module model_defn
@@ -109,7 +113,7 @@ contains
   info%config%nSets = NUMPSET
 
   ! define NetCDF files
-  CALL DEF_PARAMS(info%config%nSets)  ! define model parameters
+  CALL DEF_PARAMS(info%config%nSets, info%config%physics_mode)  ! define model parameters
   CALL DEF_OUTPUT(info, domain)       ! define model output time series (nPar used for parameter derivatives)
   CALL DEF_SSTATS()                   ! define summary statistics (REDEF)
 
@@ -126,5 +130,59 @@ contains
   end associate
 
   end subroutine setup_model_definition
+
+  subroutine validate_physics_mode(info, err, message)
+    use model_defn, only: SMODL
+    use model_defnames
+    use model_numerix, only: SOLUTION_METHOD, TEMPORAL_ERROR_CONTROL, IMPLICIT_EULER, TS_FIXED, MAX_TSTEP
+    use fuse_globaldata, only: isPrint
+    type(fuse_info), intent(in) :: info
+    integer(i4b), intent(out) :: err
+    character(*), intent(out) :: message
+
+    err = 20
+    message = "validate_physics_mode/"
+    select case (info%config%physics_mode)
+    case ("original")
+      ! Preserve the original solver family and existing decision combinations.
+    case ("differentiable")
+      ! The existing differentiable Newton solve requires a state Jacobian
+      ! and advances one full forcing interval, not the original substep integrator.
+      if (SOLUTION_METHOD /= IMPLICIT_EULER .or. TEMPORAL_ERROR_CONTROL /= TS_FIXED) then
+        message=trim(message)//"differentiable physics requires fixed implicit Euler (2, 0)"
+        return
+      endif
+      if (MAX_TSTEP < info%time%deltim_days) then
+        message=trim(message)//"differentiable physics requires max timestep >= forcing interval"
+        return
+      endif
+      ! Initial conservative allowlist: the audited two-store Jacobian.
+      if (SMODL%iARCH1 /= iopt_onestate_1 .or. SMODL%iARCH2 /= iopt_unlimpow_2) then
+        message=trim(message)//"differentiable physics requires onestate_1 and unlimpow_2"
+        return
+      endif
+      if (SMODL%iQSURF /= iopt_arno_x_vic .or. SMODL%iQPERC /= iopt_perc_w2sat) then
+        message=trim(message)//"differentiable physics requires arno_x_vic and perc_w2sat"
+        return
+      endif
+      if (SMODL%iESOIL /= iopt_sequential .or. SMODL%iQINTF /= iopt_intflwnone) then
+        message=trim(message)//"differentiable physics requires sequential and intflwnone"
+        return
+      endif
+      if (SMODL%iINTRC /= iopt_no_intrcep) then
+        message=trim(message)//"differentiable physics requires no_intrcep"
+        return
+      endif
+      if (SMODL%iRFERR /= iopt_multiplc_e) then
+        message=trim(message)//"differentiable physics currently requires multiplc_e"
+        return
+      endif
+    case default
+      message=trim(message)//"unknown physics mode: "//info%config%physics_mode
+      return
+    end select
+    err = 0
+    if (isPrint) print '(A)', "Physics mode = "//trim(info%config%physics_mode)
+  end subroutine validate_physics_mode
 
 end module setup_model_definition_MODULE

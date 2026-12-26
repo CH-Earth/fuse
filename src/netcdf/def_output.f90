@@ -199,6 +199,7 @@ contains
     end if
 
     ! Global attributes
+    ierr = nf90_put_att(ncid_out, NF90_GLOBAL, "physics_mode", trim(info%config%physics_mode)); call handle_err(ierr)
     ierr = nf90_put_att(ncid_out, NF90_GLOBAL, "software",        "FUSE");               call handle_err(ierr)
     ierr = nf90_put_att(ncid_out, NF90_GLOBAL, "fuse_version",    trim(FUSE_VERSION));   call handle_err(ierr)
     ierr = nf90_put_att(ncid_out, NF90_GLOBAL, "fuse_build_time", trim(FUSE_BUILDTIME)); call handle_err(ierr)

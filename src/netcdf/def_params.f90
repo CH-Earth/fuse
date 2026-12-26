@@ -9,7 +9,7 @@ MODULE DEF_PARAMS_MODULE
 
   contains
 
-  SUBROUTINE DEF_PARAMS(NPAR)
+  SUBROUTINE DEF_PARAMS(NPAR, physics_mode)
   ! ---------------------------------------------------------------------------------------
   ! Creator:
   ! --------
@@ -40,6 +40,7 @@ MODULE DEF_PARAMS_MODULE
   ! input
   INTEGER(I4B), INTENT(IN)               :: NPAR        ! number of parameter sets
   
+  character(*), intent(in) :: physics_mode
   ! internal
   INTEGER(I4B)                           :: IERR        ! error code
   INTEGER(I4B)                           :: PAR_DIM     ! parameter set dimension
@@ -86,6 +87,8 @@ MODULE DEF_PARAMS_MODULE
     END DO  ! ivar
   
     ! add global attributes
+    ierr = NF_PUT_ATT_TEXT(ncid_out, NF_GLOBAL, "physics_mode", len_trim(physics_mode), trim(physics_mode))
+    call HANDLE_ERR(ierr)
     ierr = NF_PUT_ATT_TEXT(ncid_out, NF_GLOBAL, "software",        len("FUSE"),              "FUSE");               call HANDLE_ERR(ierr)
     ierr = NF_PUT_ATT_TEXT(ncid_out, NF_GLOBAL, "fuse_version",    len_trim(FUSE_VERSION),   trim(FUSE_VERSION));   call HANDLE_ERR(ierr)
     ierr = NF_PUT_ATT_TEXT(ncid_out, NF_GLOBAL, "fuse_build_time", len_trim(FUSE_BUILDTIME), trim(FUSE_BUILDTIME)); call HANDLE_ERR(ierr)

@@ -79,3 +79,41 @@ The full report includes event totals, paired state and flux comparisons, parame
 ## Validation of this R port
 
 Tested on Linux with R 4.5.0, the original binaries and Stage 1 Linux archive. All 31 paired cases ran, 32 modern daily records repeated exactly, the four output failure cases reproduced, and the phase-loss test reproduced in both versions. All original exported series matched the archive apart from recomputed modern basin SWE, whose maximum difference was 2.274e-13 mm. An independent strict fast rerun passed. A one-value perturbation in a disposable R baseline failed the strict check and identified q_routed. macOS execution is still to be verified locally.
+
+## Stage 2.1: explicit physics selection
+
+Append an optional final record to the existing `fuse_zNumerix.txt` (after
+the 18 existing numerical settings):
+
+```text
+0      ! Physics mode (0=original; 1=differentiable)
+```
+
+Omitting it selects original physics, preserving existing 18-record files.
+Set the value to `1` only for experimental differentiable forward tests. Blank
+lines and `!` comments around this final decision are accepted. Only the
+integer tokens `0` and `1` are allowed; malformed and duplicate records fail.
+No new TOML key is needed. The CLI run mode (def, idx, opt, sce) is independent
+of the physics family. The effective selection is printed once during setup and
+written as the `physics_mode` global attribute in both NetCDF files (when created).
+Invalid selectors and unsupported differentiable combinations fail before model
+output is created, with a nonzero exit status.
+
+The initial allowlist is multiplc_e, onestate_1, unlimpow_2, arno_x_vic,
+perc_w2sat, sequential, intflwnone, and no_intrcep, with fixed implicit Euler
+(method 2 and temporal control 0). The differentiable solver takes a single
+full forcing interval; its configured maximum timestep must not be smaller.
+The existing snow/no-snow and hillslope routing selections are available for
+testing, not certified as conservative. This is not an assertion of gradient
+support, distributed routing correctness or solver convergence.
+
+```bash
+Rscript test/regression/physics_mode.R "$FUSE_REG/runs/mode_$(date +%Y%m%d_%H%M%S)"
+```
+
+This uses the same fixtures and R dependencies as run.R: default and explicit
+original parity, comment/blank record handling, repeatable differentiable dispatch, rejection tests, parameter
+replay and a single SCE callback. It separately records the existing F02
+no-snow rainfall loss and SCE output-handle finalization as XFAIL. The full
+original-mode runner additionally requires the expected effective-mode log and
+NetCDF provenance; its case definitions remain unchanged.

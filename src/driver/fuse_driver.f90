@@ -98,13 +98,13 @@ endif
 
 ! read hydromet metadata (space/time/coords), apply MPI decomposition, and allocate domain arrays
 call setup_domain(info, domain, err, message) 
-if(err/=0) stop trim(message)
+if(err/=0) error stop trim(message)
 
 ! ----- initialize model configurations -------------------------------------------------
 
 ! choose model, load parameter metadata, derive parameters, and define NetCDF output files
 call setup_model_definition(info, work, domain, APAR, BL, BU, err, message)
-if(err/=0) stop trim(message)
+if(err/=0) error stop trim(message)
 
 ! ----- initialize work structures ------------------------------------------------------
 

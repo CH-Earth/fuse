@@ -69,7 +69,13 @@ simulate <- function(w,exe,cfg,legacy) {
   if (isTRUE(cfg$direct) && any(grepl("unknown band var:swe_tot",log,fixed=TRUE)))
     return("SWE writer stopped")
   if (status!=0 || !any(trimws(log)=="Done")) stop("Incomplete FUSE run. See ",w,"/log")
+  if (!legacy && sum(trimws(log)=="Physics mode = original")!=1)
+    stop("Expected one effective original physics mode in the log")
   f <- one(".","runs_def[.]nc$")
+  if (!legacy) for (file in c(f,one(".","para_def[.]nc$"))) with_nc(file,function(d) {
+    att <- ncatt_get(d,0,"physics_mode")
+    stopifnot(att$hasatt,identical(att$value,"original"))
+  })
   x <- with_nc(f,function(d) {
     keys <- intersect(c(fields,"swe_tot","obsq","time"),c(names(d$var),names(d$dim)))
     a <- setNames(lapply(keys,function(k) getvar(d,k)),keys)

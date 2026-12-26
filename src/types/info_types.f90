@@ -265,6 +265,7 @@ module info_types
 
   ! model selection
   character(len=:), allocatable :: fmodel_id
+  character(len=14) :: physics_mode = "original" ! forward equations, independent of CLI runmode
 
   ! model information
   integer(i4b)       :: nState = -9999

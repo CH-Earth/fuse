@@ -494,8 +494,6 @@ MODULE fuse_evaluate_module
   use str_2_xtry_module
   use xtry_2_str_module
 
-  ! diff-mode flags
-  use model_numerix, only: diff_mode, original, differentiable
 
   implicit none
 
@@ -554,15 +552,15 @@ MODULE fuse_evaluate_module
     ! ----- run -------------------------------------------------------------------------
     ! -----------------------------------------------------------------------------------
 
-    select case (diff_mode)
+    select case (info%config%physics_mode)
 
-      case (original)
+      case ("original")
         call physics_orig(work,                     &
                           dt_sub, dt_full,          &
                           sub_idx, iSpat1, iSpat2,  &
                           ierr, cmessage)
 
-      case (differentiable)
+      case ("differentiable")
         call physics_diff(work, dt_full,            &
                           sub_idx, iSpat1, iSpat2,  &
                           ierr, cmessage)
