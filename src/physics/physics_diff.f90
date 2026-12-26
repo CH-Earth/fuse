@@ -46,7 +46,15 @@ contains
       call UPDATE_SWE_DIFF(work, dt_full)
 
     case (iopt_no_snowmod)
-      call QRAINERROR()
+      ! QRAINERROR uses legacy globals, not the active differentiable work.
+      ! The current differentiable allowlist supports multiplicative error only.
+      select case(SMODL%iRFERR)
+        case (iopt_multiplc_e)
+          work%step%flux%eff_ppt = work%step%force%ppt * work%par%param_adjust%RFERR_MLT
+        case default
+          message=trim(message)//'unsupported rainfall error model in differentiable no-snow physics'
+          ierr=10; return
+      end select
 
     case default
       message=trim(message)//'unknown SMODL%iSNOWM option'

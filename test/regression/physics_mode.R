@@ -19,13 +19,19 @@ record <- function(id, status, detail) {
   cat(status,id,detail,"\n")
 }
 
-run <- function(id, cfg, mode=NULL, reject=NULL, runmode="def", extra=character(), sce_once=FALSE, toml_mode=NULL) {
+run <- function(id, cfg, mode=NULL, reject=NULL, runmode="def", extra=character(), sce_once=FALSE, toml_mode=NULL, rain_error=NULL) {
   w <- path(out,id)
   dir.create(w)
   prev <- setwd(w); on.exit(setwd(prev))
   on.exit(unlink(list.files(w,"_daymet_qobs_merged.*[.]nc$",full.names=TRUE)),add=TRUE)
   prepare(cfg,FALSE)
   ctl <- configure(cfg,FALSE)
+  if (!is.null(rain_error)) {
+    f <- one(w,"Decisions")
+    a <- lines(f)
+    a[2] <- sub("multiplc_e",rain_error,a[2],fixed=TRUE)
+    writeLines(a,f)
+  }
   numerix <- one(w,"Numerix.*[.]txt$")
   stopifnot(length(lines(numerix))==18L)
   # Literal records to exercise malformed, missing, and duplicate selectors.
@@ -96,13 +102,14 @@ try_test("differentiable_dispatch", {
             !identical(d$vals$watr_1,e$vals$watr_1))
   record("differentiable_dispatch","PASS","repeat exact; upper store differs from original")
 })
-# F02 is a verified, separate defect. Preserve its exact failing signature
-# until Stage 2.2 changes the effective-rain transfer.
+# F02: the no-snow work flux must receive the full precipitation pulse.
 pulse <- try_test("differentiable_pulse",run("differentiable_pulse",cases$pulse,"1"))
 try_test("differentiable_rain_transfer", {
   stopifnot(!is.null(pulse),sum(pulse$vals$ppt)==45,
-            sum(pulse$vals$eff_ppt)==0)
-  record("differentiable_rain_transfer","XFAIL","45 mm rainfall, zero effective rain (F02)")
+            identical(pulse$vals$ppt,pulse$vals$eff_ppt),
+            pulse$vals$watr_1[22]>pulse$vals$watr_1[21],
+            pulse$vals$q_instnt[21]>0)
+  record("differentiable_rain_transfer","PASS","45 mm rainfall delivered to effective precipitation, soil and runoff")
 })
 # Existing 18-line files may also have blank/comment-only trailing records.
 c0 <- try_test("comments_only",run("comments_only",p,c("","! trailing comment","   ")))
@@ -125,6 +132,8 @@ try_test("unsupported_substep",run("unsupported_substep",modifyList(p,list(minut
 try_test("unsupported_interception",run("unsupported_interception",
   modifyList(p,list(tuple=sub("no_intrcep","gr5h_intrc",p$tuple,fixed=TRUE))),
   "1",reject="requires no_intrcep"))
+try_test("unsupported_rain_error",run("unsupported_rain_error",cases$pulse,"1",
+  reject="requires multiplc_e",rain_error="additive_e"))
 # Parameter-replay interfaces use the same resolved config and evaluator.
 if (!is.null(d)) {
   i <- try_test("idx",run("idx",p,"1",runmode="idx",extra=c("--sets",d$params,"--index","1")))

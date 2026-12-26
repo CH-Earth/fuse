@@ -139,3 +139,27 @@ and pre-event comparisons remain in force. Differences are recorded in
 differences.csv. Modern phase repeats are compared exactly; the legacy
 phase remains XFAIL. Against an already corrected reference the modern
 phase is checked exactly like every other passing case.
+
+## Stage 2.2b: differentiable no-snow effective precipitation
+
+For the supported multiplicative error option, the differentiable no-snow
+branch now computes effective precipitation from the active work forcing
+and adjustable parameters into the active work flux. The legacy rainfall
+routine uses separate global storage and must not be called on this path.
+No new physics combinations or derivative calculations are enabled;
+additive error and interception remain unsupported in differentiable mode.
+
+```bash
+Rscript test/regression/precipitation_transfer.R "$FUSE_REG/runs/transfer_$(date +%Y%m%d_%H%M%S)"
+Rscript test/regression/physics_mode.R "$FUSE_REG/runs/physics_mode_$(date +%Y%m%d_%H%M%S)"
+```
+
+The new independent ledger checks unit and non-unit rain multipliers, dry
+conditions with positive PET, and the existing smooth snow partition,
+accumulation and melt on flat bands. Beginning-of-day soil storage changes,
+ET and generated runoff are checked against effective precipitation.
+For these particular float32 output fixtures the ledger tolerance is
+1e-4 mm; this is not a general solver-convergence or gradient guarantee.
+The full original-physics regression should match a corrected Stage 2.2a
+reference exactly except for the historical XFAIL cases. Continue to retain
+the earlier original baseline; do not overwrite it.

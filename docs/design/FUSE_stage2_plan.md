@@ -191,3 +191,32 @@ one-line correction (maximum ledger residual 1.51e-6 mm). Preserve historical
 references and the legacy phase XFAIL; the corrected modern phase case is
 explicitly identified as FIXED only against the known historical signature.
 No change to differentiable snow or the legacy executable.
+
+### Task 2.2b checkpoint
+
+F02: the no-snow differentiable branch previously called QRAINERROR,
+which reads/writes legacy globals rather than the active work structure.
+Use the active work forcing, multiplicative adjustment and effective
+precipitation flux directly. The supported options are unchanged.
+The snow-enabled differentiable path does not change. The unit multiplier
+test delivers 45 mm effective rain, with 21.92960 mm combined soil-storage
+increase and 23.07043 mm generated runoff on the pulse day (float32 output
+ledger residual -3.81e-5 mm). The 1.001 multiplier delivers 45.045 mm;
+zero-rain/positive-PET and snow-enabled controls pass and are unchanged.
+The new ledger tests fail only the two no-snow rainfall cases on the
+Task 2.2a executable and pass all four after this correction. The
+soil-water ledger is checked independently across the 179 complete
+intervals in these fixtures. No claim is made about other configurations,
+general solver convergence, or parameter derivatives.
+
+Stage 2.2a historical full suite: 93 PASS, 1 FIXED, 9 XFAIL, no FAIL.
+Retain the historical reference; use an independently reviewed corrected
+2.2a run for strict parity checks when testing 2.2b.
+
+Stage 2.2b strict full regression versus Stage 2.2a: 94 PASS, 9 XFAIL,
+no FAIL or numeric differences. Fast suite: 15 PASS. Physics-mode suite
+(with added additive-error rejection): 30 PASS, 1 XFAIL (SCE finalization).
+The four phase-boundary tests still pass exactly. Independent before/after
+daily and parameter-file comparisons show no change except the no-snow
+rainfall pulse and its simulation statistics. Linux/gfortran 14.2; Mac
+verification remains to be run by the repository owner.
