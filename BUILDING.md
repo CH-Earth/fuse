@@ -23,11 +23,11 @@ Only the two direct submodules are needed.
 
 ```bash
 git submodule update --init
-cmake -S . -B out/release -DCMAKE_BUILD_TYPE=Release
-cmake --build out/release --parallel 4
-out/release/fuse.exe --version
-ctest --test-dir out/release --output-on-failure
-cmake --install out/release --prefix "$HOME/.local"
+cmake -S . -B cmake-build -DCMAKE_BUILD_TYPE=Release
+cmake --build cmake-build --parallel 4
+bin/fuse.exe --version
+ctest --test-dir cmake-build --output-on-failure
+cmake --install cmake-build --prefix "$HOME/.local"
 ```
 
 The installed program is bin/fuse.exe under the prefix. For a nonstandard
@@ -43,16 +43,16 @@ transitive libraries and have not been validated.
 ## Other configurations
 
 ```bash
-cmake -S . -B out/debug -DCMAKE_BUILD_TYPE=Debug
-cmake --build out/debug --parallel 4
-ctest --test-dir out/debug -L smoke --output-on-failure
-cmake -S . -B out/symbols -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build out/symbols --parallel 4
+cmake -S . -B cmake-build-debug -DCMAKE_BUILD_TYPE=Debug
+cmake --build cmake-build-debug --parallel 4
+ctest --test-dir cmake-build-debug -L smoke --output-on-failure
+cmake -S . -B cmake-build-symbols -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build cmake-build-symbols --parallel 4
 ```
 
 GNU Debug enables runtime checks, initialization sentinels and floating-point
 traps. At 4e05c3d both build systems trap at src/netcdf/put_params.f90:67
-during parameter output. Reproduce with `ctest --test-dir out/debug -L fast
+during parameter output. Reproduce with `ctest --test-dir cmake-build-debug -L fast
 --output-on-failure`. Use RelWithDebInfo for a runnable build with symbols.
 The experimental `-DFUSE_MPI=ON` configuration requires MPI Fortran and
 builds fuse_mpi.exe with __MPI__ defined. Serial tests do not validate MPI.
@@ -62,7 +62,7 @@ Use separate single-configuration build directories.
 
 With Rscript on PATH at configure time, CTest registers fast and full
 runs plus any available Stage 2 process scripts. Without it only the version
-test runs. Use `ctest --test-dir out/release -N` to check registration.
+test runs. Use `ctest --test-dir cmake-build -N` to check registration.
 Use `-L fast`, `-L full`, `-L process` or `-R '^physics_mode$'` to select
 tests. Results accumulate in the build's Testing directory. The full suite
 includes the fast cases. Use `-DBUILD_TESTING=OFF` for a build without tests.
@@ -74,7 +74,7 @@ same-platform paired reference.
 
 ```bash
 run=$(mktemp -d)
-Rscript test/regression/run.R "$run/paired" --full --exe out/release/fuse.exe \
+Rscript test/regression/run.R "$run/paired" --full --exe bin/fuse.exe \
   --legacy "$HOME/models/fuse-legacy" --reference "$FUSE_REG/reference/linux"
 Rscript test/regression/analyze.R "$run/paired"
 ```
@@ -84,3 +84,11 @@ cross-platform comparisons. Omit --legacy for modern-only runs. See the
 [regression guide](test/regression/README.md) for the existing criteria.
 Make remains available via `make -C build`. It writes bin/fuse.exe in the
 checkout. Do not run Make and CMake in the same output directory.
+
+### Executable location
+
+All serial CMake build configurations write the executable to
+`bin/fuse.exe`. Intermediate compilation files remain in their
+respective CMake build directories. Building a different configuration
+replaces the executable in `bin/`. The legacy Make build also writes
+to this location.

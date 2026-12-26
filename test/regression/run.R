@@ -43,13 +43,26 @@ out <- normalizePath(out)
 save_json(cases,path(out,"cases.json"))
 writeLines(capture.output(sessionInfo()),path(out,"session.txt"))
 
-setup <- function(repo,base,exe=NULL) {
+setup <- function(repo,base,exe=NULL,legacy=FALSE) {
   prev <- setwd(repo)
   on.exit(setwd(prev))
   if (build) {
     log <- path(base,"build.log")
-    if (system2("make",c("-C","build","all"),stdout=log,stderr=log)!=0)
-      stop("Build failed. See ",log)
+    if (legacy) {
+      # Historical FUSE retains its original Make build system.
+      if (system2("make",c("-C","build","all"),stdout=log,stderr=log)!=0)
+        stop("Legacy build failed. See ",log)
+    } else {
+      # Configure and compile modern FUSE using CMake.
+      # Keep configuration and compilation messages in separate logs.
+      configure_log <- path(base,"configure.log")
+      if (system2("cmake",c("-S",".","-B","cmake-build","-DCMAKE_BUILD_TYPE=Release"),
+                  stdout=configure_log,stderr=configure_log)!=0)
+        stop("CMake configuration failed. See ",configure_log)
+      if (system2("cmake",c("--build","cmake-build","--parallel","8"),
+                  stdout=log,stderr=log)!=0)
+        stop("CMake build failed. See ",log)
+    }
   }
   if (is.null(exe)) exe <- path(repo,"bin","fuse.exe")
   if (dir.exists(exe) || file.access(exe,1)!=0) stop("Missing executable ",exe)
@@ -170,7 +183,8 @@ if (!is.null(legacy_dir)) trees$legacy <- legacy_dir
 for (label in names(trees)) {
   base <- path(out,label)
   dir.create(base)
-  exe <- setup(trees[[label]],base,if (label=="modern") selected else NULL)
+  exe <- setup(trees[[label]],base,if (label=="modern") selected else NULL,
+               legacy=label=="legacy")
   legacy <- label=="legacy"
   for (k in names(cases)) {
     cfg <- cases[[k]]

@@ -78,3 +78,5 @@ work/
 
 # Separate CMake trees for each configuration
 /out/
+
+/cmake-build*/

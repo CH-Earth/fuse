@@ -4,7 +4,20 @@ The R scripts run the unmodified serial Fortran executables. The only R package 
 
 ## Selecting a CMake build
 
-Use `Rscript test/regression/run.R NEW_OUTPUT --exe out/release` or pass the full path to `fuse.exe`. This selects only the modern executable. The legacy checkout still supplies its own `bin/fuse.exe`. Do not combine `--exe` with the Make-only `--build` option. See [BUILDING.md](../../BUILDING.md) for CTest and strict comparisons.
+Modern FUSE uses CMake, with intermediate files in `cmake-build/` and the
+serial executable in `bin/fuse.exe`. To build manually from the repository root:
+
+```bash
+cmake -S . -B cmake-build -DCMAKE_BUILD_TYPE=Release
+cmake --build cmake-build --parallel 8
+```
+
+The regression runner uses `bin/fuse.exe` by default. Use `--build` to configure
+and compile automatically, or `--exe bin/fuse.exe` (or another executable path
+or containing directory) to select an existing modern executable explicitly.
+Do not combine `--exe` with `--build`. The legacy checkout supplies its own
+`bin/fuse.exe` and retains its original Make build system. See
+[BUILDING.md](../../BUILDING.md) for CTest and strict comparisons.
 
 ## First run on a Mac
 
@@ -23,7 +36,16 @@ Rscript test/regression/analyze.R "$run"
 open "$run-report/diagnostics.pdf"
 ```
 
-The build calls make -C build all. Use a configured Fortran build environment with make, CMake, gfortran, NetCDF C and Fortran and HDF5. Omit --build when bin/fuse.exe is already current. Build messages go to modern/build.log or legacy/build.log. A build error can occur before status.csv exists. Use serial builds. The repository checkout must include the CAN_05BB001 lumped fixture and the original settings files.
+With `--build`, the runner configures modern FUSE with CMake in Release mode
+and compiles with eight parallel build jobs. The legacy checkout, if requested,
+is built with `make -C build all`. Use a configured Fortran build environment
+with CMake, gfortran, NetCDF C and Fortran and HDF5 (and Make for legacy FUSE).
+Omit `--build` when `bin/fuse.exe` is already current. CMake configuration
+messages go to `modern/configure.log`; compilation messages go to
+`modern/build.log` or `legacy/build.log`. A build error can occur before
+`status.csv` exists. The regression simulations use the serial executable.
+The repository checkout must include the CAN_05BB001 lumped fixture and the
+original settings files.
 
 ## Test modes
 
