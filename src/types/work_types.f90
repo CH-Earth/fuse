@@ -82,7 +82,9 @@ module work_types
 
  ! observation structure
  type fuse_obs
-   real(wp),     allocatable           :: q(:,:)         ! streamflow (nobs, ntime)
+   real(wp),     allocatable           :: q(:,:)         ! observed streamflow on model-time chunk (nobs, ntime)
+   real(wp),     allocatable           :: q_eval(:,:)    ! observed streamflow on native q_obs evaluation axis
+   real(wp),     allocatable           :: qsim_eval(:)   ! simulated streamflow on model evaluation axis
  end type fuse_obs
 
  ! run-level / evaluation-level

@@ -229,9 +229,10 @@ MODULE fuse_evaluate_module
 
   use fuse_globaldata,        only: isPrint
   use multiforce,             only: timDat  ! NOTE: used in legacy codes
-  use multiforce,             only: nspat1, nspat2, DELTIM, sim_beg, sim_end, numtim_sub
+  use multiforce,             only: nspat1, nspat2, DELTIM, sim_beg, sim_end, numtim_sub, NA_VALUE
   
   use time_utils,             only: caldatss
+  use globalData,             only: length_conv, time_conv  ! mizuRoute unit conversions
   use read_hydromet_module,   only: read_met_data
   use read_hydromet_module,   only: read_qobs_data
   use put_output_module,      only: put_output
@@ -256,9 +257,12 @@ MODULE fuse_evaluate_module
   integer(i4b) :: chunk_len         ! # data windows in the sub-period
   integer(i4b) :: chunk_start_in    ! start-of-chunk index in the input file
   integer(i4b) :: chunk_start_sim   ! start-of-chunk index in the simulation
+  integer(i4b) :: eval_idx          ! index in persistent model evaluation series
 
   ! locals
   real(wp)     :: dt_sub, dt_full
+  real(wp)     :: qsim_step                 ! simulated streamflow for current model time step
+  real(wp)     :: upsarea                   ! upstream area at outlet (m2)
   integer(i4b) :: iSpat1, iSpat2, iBands
   character(len=256) :: cmessage  
 
@@ -286,6 +290,9 @@ MODULE fuse_evaluate_module
   ! initialise time indices for whole simulation and subperiod
   sub_idx = 1 ! index in data subset
 
+  ! initialize persistent simulated streamflow over evaluation period
+  work%obs%qsim_eval(:) = 0._wp
+
   ! ----- loop through chunks of data ---------------------------------------------------------------------------------
 
   in_idx = sim_beg
@@ -300,24 +307,35 @@ MODULE fuse_evaluate_module
     ! determine length of current subperiod
     remaining = sim_end - in_idx + 1       ! # remaining data windows in simulation 
     chunk_len = min(numtim_sub, remaining) ! # data windows in the sub-period
- 
+
     ! save the start of the chunks (avoid arithmetic)
     chunk_start_sim = in_idx - sim_beg + 1     ! start of chunk in simulation index space
     chunk_start_in  = in_idx                   ! start of chunk in input index space
 
     if(isPrint) PRINT *, 'New subperiod: loading hydromet data for ',chunk_len,' time steps'
-    
+
     ! load meteorological forcing data for desired period into the domain%force data structure
     ! NOTE: reads different spatial slice per MPI rank in the nSpat2 dimension
     call read_met_data(info, chunk_start_in, chunk_len, &
                        domain, ierr, cmessage)
     if (ierr/=0) then; message=trim(message)//trim(cmessage); return; endif
 
-    ! load streamflow observations for desired period into the domain%valid data structure
-    ! NOTE: qobs replicated across MPI ranks
-    call read_qobs_data(info, chunk_start_in, chunk_len, &
-                        work%obs%q(:,1:chunk_len), ierr, cmessage)
-    if (ierr/=0) then; message=trim(message)//trim(cmessage); return; endif
+    ! read q_obs on the model time axis only when both resolutions match
+    if (.not. info%qobs_time%aggregate_sim) then
+
+      ! load streamflow observations for desired period into the model-time buffer
+      ! NOTE: qobs replicated across MPI ranks
+
+      call read_qobs_data(info, chunk_start_in, chunk_len, &
+                          work%obs%q(:,1:chunk_len), ierr, cmessage)
+      if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
+
+    else
+
+      ! q_obs has no one-to-one representation on the finer model time axis
+      work%obs%q(:,1:chunk_len) = real(NA_VALUE,wp)
+
+    endif
 
     if(isPrint) PRINT *, 'Hydromet data loaded. Running FUSE...'
     
@@ -374,6 +392,38 @@ MODULE fuse_evaluate_module
           return
         endif
       
+      endif
+
+      ! save simulated streamflow over the evaluation period
+      if (in_idx >= info%time%eval_beg .and. in_idx <= info%time%eval_end) then
+
+        eval_idx = in_idx - info%time%eval_beg + 1 ! index in evaluation-period array
+
+        if (do_mizuRoute) then
+
+          ! convert outlet streamflow from m3/s to mm/day
+          upsarea = domain%reach%totArea(info%ntopo%ixSegOut)
+
+          work%obs%qsim_eval(eval_idx) = &
+            domain%river_network%method(1)%streamflow(info%ntopo%ixSegOut, sub_idx) / &
+            (time_conv * length_conv * upsarea)
+
+        else
+
+          ! spatially aggregate routed runoff over the basin
+          qsim_step = 0._wp
+
+          do iSpat2 = 1, size(domain%route,2)
+            do iSpat1 = 1, size(domain%route,1)
+              qsim_step = qsim_step + domain%olap_area(iSpat1,iSpat2) * &
+                          domain%route(iSpat1,iSpat2,sub_idx)%Q_ROUTED
+            end do
+          end do
+
+          work%obs%qsim_eval(eval_idx) = qsim_step / sum(domain%olap_area)
+
+        endif
+
       endif
 
       ! ---------------------------------------------------------------------------------------------------------------
