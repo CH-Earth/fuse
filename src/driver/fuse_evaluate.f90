@@ -192,7 +192,7 @@ MODULE fuse_evaluate_module
   CALL QTIMEDELAY(info,                  & !
                   work%par%param_adjust, & ! adjustable model parameters (time delay, )
                   work%par%param_derive, & ! derived model parameters (FRAC_FUTURE, )
-                  work%route%future,     & ! rolling routing convolution queue
+                  domain%route_future,   & ! persistent routing history for each cell
                   ierr, cmessage)
   if (ierr/=0) then; message=trim(message)//trim(cmessage); return; endif
 
@@ -596,7 +596,7 @@ MODULE fuse_evaluate_module
     ! hillslope routing
     call Q_OVERLAND(work%par%param_derive, & ! params
                     work%step%flux,        & ! land fluxes
-                    work%route%future,     & ! rolling routing convolution queue
+                    domain%route_future(:,iSpat1,iSpat2), & ! this cell's routing history
                     work%step%route,       & ! routing fluxes
                     ierr, cmessage)
     if (ierr /= 0) then; message = trim(message)//trim(cmessage); return; end if

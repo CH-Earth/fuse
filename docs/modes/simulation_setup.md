@@ -140,5 +140,25 @@ The queue persists across forcing chunks of the same simulation; a new
 evaluation must not inherit the previous parameter set's routing tail.
 Previously calibrated gamma-routing scores may have included stale history;
 replay or recalibrate rather than treating historical stored scores as
-equivalent. This change does not introduce a restart mechanism, isolate
-queues between spatial cells, or reset river-network routing history.
+equivalent. This change does not introduce a restart mechanism or reset
+river-network routing history.
+
+### Independent land-unit hillslope routing (Task 2.8b)
+
+Each local HRU or grid cell now owns its own hillslope-routing history,
+initialized to zero for each independent evaluation and retained across
+forcing chunks. Masked land units are not advanced. The gamma unit
+hydrograph is shared for the current parameter set, while the queue of
+retained delay bins is allocated separately for each local land unit.
+No gamma probabilities, normalization, convolution equation or bypass
+routing equation has changed.
+
+This corrects spatial interference in modern multi-cell gamma-routing
+runs: previously, each cell consumed and shifted runoff remaining in the
+preceding cell's queue. Per-cell runoff must now equal the corresponding
+standalone cold-start simulation with the same parameters and forcing.
+Single-cell and no-routing results are unchanged; multi-cell gamma routed
+runoff, aggregated discharge and objectives can change. Preserve prior
+calibration outputs as historical records and rerun/recalibrate affected
+applications. This is not a change to river-network routing history,
+restart semantics, or the existing gamma horizon policy.

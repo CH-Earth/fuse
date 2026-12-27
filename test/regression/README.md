@@ -356,4 +356,32 @@ must show no numerical differences in cold-start fixed-parameter runs.
 Only contaminated repeated gamma-routing evaluation scores are expected
 to change. Preserve all historical references; this correction resets
 the queue at independent evaluation initialization, not at chunk boundaries.
-It does not fix per-cell queue isolation or network routing state.
+Task 2.8b separately corrects per-cell isolation; neither task changes
+network routing state.
+
+### Task 2.8b — independent land-unit routing queues
+
+`routing_cells` is a synthetic NetCDF integration test using independent
+rainfall sequences, single HRUs, reordered multi-HRU and curvilinear 2x2
+domains, zero-overlap masked land units, unequal basin areas and partial
+final chunks. Both modern physics modes and gamma/bypass routing are
+covered. Check land-state/flux parity, exact single-versus-multi-cell
+routing, independent R gamma convolution, basin-weighted RMSE and exact
+whole/chunk results. Four SCE trial scores in each physics mode are
+compared with fresh multi-cell idx replays and the independent convolution.
+The expanded `routing_reset_unit` also checks multi-cell history, mask
+non-advancement, traversal-order invariance, queue-inclusive mass balance,
+reset on repeated evaluations, and retained-support/spatial resizing.
+
+```sh
+ctest --test-dir cmake-build -R 'routing_reset_unit|routing_cells' --output-on-failure
+Rscript test/regression/routing_cells.R /path/to/new/spatial-routing-tests
+```
+
+The existing strict native paired suite remains exact against the
+Task 2.8a reference; the historical reference files are not rewritten.
+Multi-cell gamma-routing scores from earlier code are not a scientifically
+valid reference for the corrected queue ownership. Do not revise reference
+trajectories or calibrations silently. The gamma kernel and bypass
+equations remain unchanged; no network-history or MPI validation is
+implied by these serial tests.

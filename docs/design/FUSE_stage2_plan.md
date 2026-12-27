@@ -1,18 +1,19 @@
 # Differentiable FUSE v2 — Stage 2: forward-model correctness
 
-**26 December 2026 · Task 2.8a review checkpoint**
+**26 December 2026 · Task 2.8b review checkpoint**
 
 Status: Stage 1 and Tasks 2.1–2.4a and 2.6 are complete. Task 2.6 was
 committed and pushed by the repository owner to the fork at
 `61c315ae670bfde30a9c67d69e62db94a2b7efd1`, the clean base for Task 2.8a.
 Tasks 2.5a, 2.5b and 2.7 remain intentionally skipped by owner decision
-to preserve inherited solver and storage behavior. Task 2.8a resets the
-shared hillslope-routing queue at the beginning of each independent
-modern model evaluation, retaining the original gamma and bypass equations.
-The pinned historical FUSE v1 code remains untouched. Linux verification
-is recorded below; macOS candidate validation is pending. Further routing
-cell isolation and other audit findings require separate approval and
-implementation. No commit or push has been performed by the assistant.
+to preserve inherited solver and storage behavior. Task 2.8a resets
+hillslope-routing history at the beginning of each independent modern
+model evaluation (Linux and owner-reported macOS validation passed).
+Task 2.8b isolates that history per local land unit and retains the
+original gamma and bypass equations. The pinned historical FUSE v1 code
+remains untouched. Task 2.8b Linux and owner-reported macOS validation
+passed (12/12 registered CTest tests on each platform). No commit or push
+has been performed by the assistant.
 This note distinguishes the user's Stage 2 task numbering from the roadmap
 in design revision 0.2 (where this work is part of Stage 1, forward correctness).
 
@@ -50,8 +51,8 @@ in design revision 0.2 (where this work is part of Stage 1, forward correctness)
 | 2.5b | **Intentionally skipped (owner decision):** F07: original adaptive Euler reads unassigned STATE1_LO. | Reject explicit/implicit Euler with adaptive control before integration; keep other supported combinations unchanged. Stage 2.1 already rejects non-fixed implicit Euler in the differentiable path. |
 | 2.6 | **Implemented; Linux and macOS verification passed:** Objective arithmetic in `runtime/metrics.f90` and `runtime/run_statistics.f90`, observation mask and transforms (F09). | Pearson uses consistently normalized sample or population covariance and variance; independent R examples for KGE/KGEP/NSE, transformed and missing series, constant series, exact matches. Explicit invalid scores; fixed-parameter states/fluxes unchanged. |
 | 2.7 | **Intentionally skipped (owner decision):** Minimum storage and water balance; state initialization, `runtime/fuse_solve.f90`, `physics_orig/fix_states.f90`, `solver_orig/limit_xtry.f90`. | Dry-down, sustained drainage, isolate projections/limiters/round-off with ledger. Do not remove numerical floors or introduce new state solution method without separate decision. |
-| 2.8a | **Implemented; Linux verification passed:** F04 (evaluation lifecycle subset), reset hillslope-routing queue between independent evaluations in `prelim/qtimedelay.f90`. | Same parameter repetition and A/B/A with a nonempty queue; fresh SCE replay scores for both physics modes, full/chunked runs, gamma/bypass; exact unaffected trajectories, unchanged equations. |
-| 2.8b (proposed) | F04 remaining spatial issue: independent queue per land unit. | Reversed/masked cells and separate per-cell convolution; no interference. Not part of 2.8a. |
+| 2.8a | **Implemented; Linux and macOS verification passed:** F04 (evaluation lifecycle subset), reset hillslope-routing queue between independent evaluations in `prelim/qtimedelay.f90`. | Same parameter repetition and A/B/A with a nonempty queue; fresh SCE replay scores for both physics modes, full/chunked runs, gamma/bypass; exact unaffected trajectories, unchanged equations. |
+| 2.8b | **Implemented; Linux and macOS verification passed:** F04 spatial queue isolation in modern original and differentiable physics. | Per-cell direct convolution and exact independent-cell parity; reordered/masked HRUs and grids; chunk and repeated-calibration parity; unchanged gamma/bypass equations. |
 | 2.8c (proposed) | F17 routing horizon guard. | Retain gamma normalization and tail policy; check legal bounds and exhaustion. |
 | 2.9 (proposed) | F14 SCE callback target lifetime. | Optimized/debug portability, sequential evaluations and cleanup. |
 | 2.10 (proposed) | F22 consistent differentiable snow band-area input validation. | Reject invalid differentiable inputs early; keep original-mode tolerance unless explicitly approved. |
@@ -160,7 +161,7 @@ not new physics introduced by this patch. Do not use them as accuracy claims.
 | KGE covariance normalization, F09 | Independent Pearson KGE -0.17766349 vs pre-2.6 convention -0.17771367 for field anchor. | 2.6 corrected on modern branch; legacy reference preserved. |
 | Storage floors | Residual associated with minimum states -1.64295 mm (PRMS), -0.19491 mm (SAC), unchanged. | 2.7 intentionally skipped. |
 | SCE output handle | One callback computes valid objective, but program prints Closing output file and returns before Done in both prior original and new diff executable; XFAIL. | Separate lifecycle correction under 2.3b, verify error and finalization. |
-| F04 evaluation history | Queue retained water when allocation was reused. 2.8a resets it for each independent evaluation. | F04 spatial isolation remains 2.8b (proposed). |
+| F04 evaluation history | Queue retained water when allocation was reused. 2.8a resets it for each independent evaluation. | F04 spatial isolation corrected separately in 2.8b. |
 | F03/F14/F22 etc. | Not corrected or newly certified. | Further audit checkpoints as above. |
 
 ## Local Mac reproduction and Git review
@@ -837,6 +838,159 @@ and build/test logs. No new canonical baseline is promoted.
   despite historical plan references to 0.2; reconcile the authoritative
   document before formalizing the next solver stage. No design spec edit
   made here. Remaining task numbers above are proposed except 2.8a.
-- macOS verification remains for the owner; run the full 11-test CTest suite
-  with this patch before committing to the fork. No commit or push by the
-  assistant.
+- At the Task 2.8a checkpoint, spatial isolation was deferred to 2.8b.
+  The subsequent Task 2.8b section describes that correction.
+
+### Additional macOS validation (26 December 2026; repository-owner reported)
+
+The owner reported CTest after applying Task 2.8a on macOS:
+11/11 tests passed, no failures, total real time 28.07 s. This includes
+version, metrics_unit, routing_reset_unit, fast, full, physics_mode,
+precipitation_phase, precipitation_transfer, time_windows,
+objective_metrics and routing_reset. The strict paired numerical comparison
+remains the Linux evidence; a separate macOS strict paired comparison was
+not reported. Task 2.8a is accepted for the owner's commit to the fork.
+No commit or push was performed by the assistant.
+
+
+## Task 2.8b — independent hillslope routing history per land unit (26 December 2026)
+
+### Scope, defect and implementation
+
+Developed incrementally from the independently verified Task 2.8a source
+(61c315ae670bfde30a9c67d69e62db94a2b7efd1 plus the verified 2.8a patch,
+SHA-256 3986ea5010ebd6da8cdc182f5f84bfa260611f30b1b8d6bdf954ba245622cd2d).
+The 2.8a macOS result is reported above; the actual 2.8a owner commit hash
+was not supplied at the time of 2.8b development. Preserve historical
+legacy FUSE, all regression references and pinned submodules.
+
+Audit: QTIMEDELAY was invoked once per independent evaluation and initialized
+one queue in fuse_work; advance_one_cell passed that same queue to Q_OVERLAND
+for every land unit and every forcing interval. Each invocation consumed and
+shifted the previous unit's history. Therefore traversal order contaminated
+routed discharge, including the basin objective. Chunk-parity and fresh SCE
+replay scores alone did not detect this error, since the same erroneous
+traversal order was repeated.
+
+Correction:
+- Move persistent routing history to domain_data%route_future(delay,x,y),
+  separate from the time-chunk runoff output window; remove the obsolete
+  one-cell fuse_work queue. The driver slices the history by the existing
+  land-unit indices; masked cells do not advance it.
+- QTIMEDELAY still computes one shared kernel for the current parameter set.
+  Allocate the per-cell queue after determining retained support. Only
+  retained delay bins (NTDH_NEED; two for bypass) are allocated; the full
+  maximum-horizon kernel remains one shared array. This avoids allocating
+  the maximum 500-day horizon for every land unit. Reallocate when retained
+  support or local shape changes; zero the whole array on every independent
+  evaluation. No reset at chunk boundaries.
+- The gamma shape 2.5, rate 2.5/TIMEDELAY, cumulative threshold and
+  normalization, Q_OVERLAND convolution and bypass are unchanged. In
+  particular Q_OVERLAND still uses its existing USE_NTDH_NEED=.TRUE.
+  bound; the reduced queue extent relies on this invariant. No alteration
+  of land physics, original/adaptive integrators, objective arithmetic or
+  river-network routing equations.
+
+This is a scientific correctness fix to the ownership of routing memory,
+not a refactoring of the routing equations. Multi-cell gamma routing and
+derived scores are expected to differ; single-cell, bypass and generated
+runoff are required to remain exact under the same build.
+
+### Defect reproduction and targeted checks
+
+`routing_cells.R` uses independently constructed NetCDF forcing/elevation
+files: 24 daily records, separate pulse inputs A/B/C, unequal overlap areas,
+zero-overlap masked M, 1D HRU lists, 2x2 curvilinear grids, reordered cells,
+full and seven-record chunks (partial last chunk), and both modern physics
+modes with gamma and bypass. Each active cell's land states and fluxes and
+routed series are compared exactly to its standalone reference. R pgamma
+(shape 2.5 and the actual stored TIMEDELAY) constructs an independent
+normalized gamma kernel and direct convolution. The scaled tolerance
+2e-5 accounts for numerical CDF and output precision, not cell dependence;
+for RMSE the scaled tolerance is 2e-6. The basin area-weighted objective
+is compared with the independently routed single-cell outputs. Masked
+runoff stays at the fill value. Direct whole/chunk equality is required.
+
+Eight multi-cell SCE callbacks (four per physics mode) are also replayed in
+fresh idx simulations of their exact parameter vectors with partial chunks.
+Both exact stored-score replay and an independent per-cell convolution
+oracle are required. On the pre-fix model all eight SCE/idx score pairs
+were exact, yet all eight independent convolution tests failed. This
+demonstrates why checking repeatability alone cannot establish correctness.
+
+| Example (original physics, default parameters) | Before 2.8b RMSE | After 2.8b RMSE |
+|---|---:|---:|
+| HRUs A,B | 2.64747643 | 1.86777270 |
+| HRUs B,A | 2.40978622 | 1.86777270 |
+| Grid A,M,B,C | 2.44738626 | 1.55865765 |
+| Grid B,C,A,M | 2.24084473 | 1.55865765 |
+
+Maximum fixed-vector cell discrepancy was 8.940126 mm/day before the
+fix, exactly zero against corresponding single HRUs afterward; maximum
+independent oracle discrepancy afterward was 5.11e-7 mm/day.
+Fresh calibration replays had maximum oracle discrepancy 9.426786 mm/day
+before, 6.47e-7 afterward. The example score differences are not universal
+estimates of bias or claims about improved calibration performance.
+
+### Linux acceptance evidence
+
+Native serial Release (same toolchain and pinned modules as 2.8a).
+Standalone Debug checks include all bounds/runtime checks and floating-point
+invalid/zero/overflow traps. The existing 2.8a candidate full native results
+are an independently verified strict reference.
+
+| Acceptance gate | Result |
+|---|---|
+| Pre-fix R routing_cells | 150 PASS, 50 expected FAIL (42 fixed-vector cross-cell routing/score failures, 8 replay oracle failures) |
+| Candidate R routing_cells | 200 PASS, 0 FAIL |
+| Expanded production routing_reset_unit | 48/48 Release, 48/48 standalone Debug |
+| Fresh multi-cell SCE/idx verification | 8/8 exact scores plus independent per-cell oracle |
+| Independent raw NetCDF comparison (40 fixed-vector runs and 8 fresh idx replays) | 48/48; only affected multi-cell gamma q_routed and routed statistics changed; all other exported variables, parameters/statistics exact |
+| Independent raw SCE parameter/statistic arrays | Both four-trial parameter vectors exact; differences confined to affected routed statistics |
+| Full strict paired regression vs native 2.8a | 102 PASS, 1 unchanged known legacy phase XFAIL, 0 FAIL, 0 DIFF |
+| Independent strict comparison of full paired saved arrays | 103/103 daily RDS and complete raw parameter/statistic arrays exact |
+| Full CTest Release | 12/12 pass, including prior single-cell routing_reset and new routing_cells |
+| Existing distributed output_network_chunks.R (52 reaches, one forcing HRU) | 4/4 each baseline and candidate; all corresponding saved reach/runoff/observation/time/parameter arrays exact |
+| macOS CTest (owner-reported, 26 December 2026) | 12/12 passed, 0 failures |
+
+No existing reference, case definition or strict comparator has been
+modified. The known historical legacy phase XFAIL remains unchanged.
+The evidence archive retains the new synthetic fixtures, per-cell
+trajectories, calibration replays, exact-comparison tables, full strict
+candidate run and build/test logs. No reference is promoted.
+
+### Additional macOS validation (26 December 2026; repository-owner reported)
+
+The repository owner reported that all 12 registered CTest tests passed
+after applying Task 2.8b on macOS. This completes the requested cross-platform
+CTest acceptance gate. The Linux strict paired and independent numerical
+comparisons remain the numerical-reference evidence; a separate macOS
+strict paired comparison, individual timings, and full test log were not
+reported. The historical regression references remain unchanged. Task 2.8b
+is accepted for the owner's commit and push to the fork.
+
+### Assumptions, limits and next decisions
+
+- This is a serial verification of the modern driver for two spatial
+  layouts; local domain dimensions are used, but MPI and global reductions
+  are not certified. The existing 52-reach network test has a single
+  forcing HRU, so it does not certify a coupled multi-land-unit network,
+  repeated network calibration, or network history initialization (F16).
+- Persistent queue storage is proportional to retained support times
+  local cell count, including masked cells. No large-domain memory or
+  throughput benchmark has been performed. The reduced queue extent
+  requires Q_OVERLAND's retained-support loop bound to remain enabled.
+- The existing horizon exhaustion and tail-normalization policy (F17,
+  Task 2.8c) is deliberately not corrected; extreme time-delay/timestep
+  combinations are outside this gate. No restart/warm-start or adjoint
+  routing state semantics are introduced.
+- The short four-trial SCE tests certify independent score evaluation,
+  not optimizer convergence or differentiability. Task 2.9 callback
+  lifetime and skipped legacy solver/storage issues remain unchanged.
+- Previously calibrated multi-cell gamma-routing scores are suspect;
+  rerun or recalibrate instead of replacing historical references.
+- macOS Task 2.8b validation is complete (owner-reported 12/12 tests).
+  Review and stage the updated plan alongside the verified code and tests,
+  then commit and push only to the repository owner's fork. The code patch
+  intentionally does not modify this plan to avoid conflicts with local
+  2.8a documentation edits. No commit or push was performed by the assistant.

@@ -37,7 +37,7 @@ contains
   type(fuse_info)      , intent(in)     :: info
   type(PARADJ)         , intent(in)     :: MPARAM      ! adjustable model parameters (time delay) 
   type(PARDVD)         , intent(inout)  :: DPARAM      ! derived model parameters (FRAC_FUTURE, )
-  real(wp), allocatable, intent(inout)  :: FUTURE(:)   ! rolling routing convolution queue
+  real(wp), allocatable, intent(inout)  :: FUTURE(:,:,:) ! retained delay bins, local x, local y
   
   integer(i4b)     , intent(out)        :: ierr
   character(*)     , intent(out)        :: message
@@ -75,25 +75,6 @@ contains
       ierr = 100; return
     end if
   end if
-  
-  ! Allocate or resize routing queue
-  if (allocated(FUTURE)) then
-    if (size(FUTURE) /= NTDH) deallocate(FUTURE)
-  end if
-  
-  if (.not. allocated(FUTURE)) then
-  
-    allocate(FUTURE(NTDH), stat=istat)
-    if (istat /= 0) then
-      message = trim(message)//'cannot allocate FUTURE'
-      ierr = 100; return
-    end if
-  
-  end if
-
-  ! Each evaluation starts with empty routing history, even when storage
-  ! is reused. QTIMEDELAY is called at run initialization, not at chunks.
-  FUTURE = 0._wp
   
   SELECT CASE(SMODL%iQ_TDH)
   
@@ -143,6 +124,25 @@ contains
       ierr=100; return
   
   END SELECT
+
+  ! The kernel is shared for this parameter set; each local land unit has
+  ! its own rolling history. Q_OVERLAND uses only the retained bins
+  ! (USE_NTDH_NEED), so do not allocate the entire maximum horizon per cell.
+  ! A new evaluation may have a different support or local domain shape.
+  if (allocated(FUTURE)) then
+    if (any(shape(FUTURE) /= [DPARAM%NTDH_NEED, info%space%nx_local, info%space%ny_local])) deallocate(FUTURE)
+  end if
+
+  if (.not. allocated(FUTURE)) then
+    allocate(FUTURE(DPARAM%NTDH_NEED, info%space%nx_local, info%space%ny_local), stat=istat)
+    if (istat /= 0) then
+      message = trim(message)//'cannot allocate per-cell FUTURE'
+      ierr = 100; return
+    end if
+  end if
+
+  ! Cold start of every independent evaluation, not at chunk boundaries.
+  FUTURE = 0._wp
   ! ---------------------------------------------------------------------------------------
   END SUBROUTINE QTIMEDELAY
 

@@ -5,7 +5,7 @@ program routing_reset_unit
   use multiparam_types, only: PARADJ, PARDVD
   use multi_flux_types, only: FLUXES
   use multiroute_types, only: RUNOFF
-  use model_defn, only: SMODL, TDH_MAX
+  use model_defn, only: SMODL
   use model_defnames, only: iopt_rout_gamma, iopt_no_routing
   use QTIMEDELAY_module, only: QTIMEDELAY
   use Q_OVERLAND_module, only: Q_OVERLAND
@@ -15,7 +15,9 @@ program routing_reset_unit
   type(PARDVD) :: derived
   type(FLUXES) :: flux
   type(RUNOFF) :: route
-  real(wp), allocatable :: future(:), tail_a(:)
+  real(wp), allocatable :: future(:,:,:), tail_a(:)
+  real(wp) :: separate(6,3), multi(6,3), inputs(6,3)
+  integer :: i, c, n_a, n_half
   real(wp), parameter :: input_a(6)=[0._wp,1._wp,2._wp,0._wp,0._wp,45._wp]
   real(wp), parameter :: input_b(6)=[0._wp,0._wp,3._wp,0._wp,0._wp,20._wp]
   real(wp) :: a(6), again(6), b(6), bypass(6)
@@ -26,11 +28,13 @@ program routing_reset_unit
   flux%OFLOW_1=0._wp; flux%OFLOW_2=0._wp
   flux%QINTF_1=0._wp; flux%QBASE_2=0._wp
   info%time%deltim_days=1._wp
+  info%space%nx_local=1; info%space%ny_local=1
 
   call initialize(iopt_rout_gamma,2._wp)
-  call check('cold allocation and zero queue',size(future)==TDH_MAX .and. all(future==0._wp))
+  call check('cold allocation and zero queue',size(future)==derived%NTDH_NEED .and. all(future==0._wp))
   call run_series('cold A',input_a,a)
-  tail_a=future
+  tail_a=future(:,1,1)
+  n_a=size(future,1)
   call check('A ends with water in the queue',sum(future)>1._wp)
 
   ! Repeated same parameter vector uses exactly the same allocated queue.
@@ -38,18 +42,23 @@ program routing_reset_unit
   call check('same-size same-parameter reset',all(future==0._wp))
   call run_series('repeat A',input_a,again)
   call check('repeated A exact output',all(a==again))
-  call check('repeated A exact final queue',all(tail_a==future))
+  call check('repeated A exact final queue',all(tail_a==future(:,1,1)))
 
-  ! Change the kernel while retaining the allocation; then return to A.
+  ! A small parameter change retains the same support and must still reset.
+  call initialize(iopt_rout_gamma,2.001_wp)
+  call check('same-support changed-parameter reset',size(future,1)==n_a .and. all(future==0._wp))
+  call run_series('A with changed kernel',input_a,again)
+  call check('small delay change alters routing',any(a/=again))
+  ! Change the kernel and retained support; then return to A.
   call initialize(iopt_rout_gamma,4._wp)
-  call check('same-size changed-parameter reset',all(future==0._wp))
+  call check('changed-parameter reset',all(future==0._wp))
   call run_series('B',input_b,b)
   call check('B ends with water in the queue',sum(future)>1._wp)
   call initialize(iopt_rout_gamma,2._wp)
   call check('B to A whole-queue reset',all(future==0._wp))
   call run_series('A after B',input_a,again)
   call check('A/B/A exact output',all(a==again))
-  call check('A/B/A exact final queue',all(tail_a==future))
+  call check('A/B/A exact final queue',all(tail_a==future(:,1,1)))
   write(*,'(a,es24.16)') 'A/B/A maximum routed difference: ',maxval(abs(a-again))
 
   ! A switch to no routing must clear old queued water too; the equations
@@ -66,12 +75,64 @@ program routing_reset_unit
   ! Changed forcing interval reallocates a differently sized queue.
   info%time%deltim_days=0.5_wp
   call initialize(iopt_rout_gamma,2._wp)
-  call check('resized queue starts at zero',size(future)==2*TDH_MAX .and. all(future==0._wp))
+  call check('resized queue starts at zero',size(future)==derived%NTDH_NEED .and. size(future,1)>n_a .and. all(future==0._wp))
   call run_series('half-day A',input_a,again)
+  n_half=size(future,1)
+
+  ! Independently compute each cell's expected trajectory with a fresh
+  ! single-cell queue. Then interleave identical sequences on a 2x2 domain.
+  ! Cell (2,1) is deliberately not advanced (masked).
+  info%time%deltim_days=1._wp
+  inputs(:,1)=input_a; inputs(:,2)=input_b; inputs(:,3)=input_a+input_b
+  do c=1,3
+    call initialize(iopt_rout_gamma,2._wp)
+    call run_series('independent cell',inputs(:,c),separate(:,c))
+  enddo
+  info%space%nx_local=2; info%space%ny_local=2
+  call initialize(iopt_rout_gamma,2._wp)
+  call check('local spatial resize',all(shape(future)==[n_a,2,2]) .and. all(future==0._wp))
+  do i=1,6
+    ! Visit active cells in a different order from the sequential oracle.
+    call advance(inputs(i,3),2,2,multi(i,3))
+    call advance(inputs(i,1),1,1,multi(i,1))
+    call advance(inputs(i,2),1,2,multi(i,2))
+  enddo
+  call check('interleaved cells exactly match standalone cells',all(multi==separate))
+  call check('masked cell queue stays zero',all(future(:,2,1)==0._wp))
+  call check('all active cells have nonempty tails',sum(future(:,1,1))>1._wp .and. &
+    sum(future(:,1,2))>1._wp .and. sum(future(:,2,2))>1._wp)
+  call check('per-cell depth balance including tail', &
+    abs(sum(inputs(:,1))-sum(multi(:,1))-sum(future(:,1,1)))<1.e-10_wp .and. &
+    abs(sum(inputs(:,2))-sum(multi(:,2))-sum(future(:,1,2)))<1.e-10_wp .and. &
+    abs(sum(inputs(:,3))-sum(multi(:,3))-sum(future(:,2,2)))<1.e-10_wp)
+  call initialize(iopt_rout_gamma,2._wp)
+  call check('same-shape reset clears every cell',all(shape(future)==[n_a,2,2]) .and. all(future==0._wp))
+  do i=1,6
+    call advance(inputs(i,2),1,2,multi(i,2))
+    call advance(inputs(i,1),1,1,multi(i,1))
+    call advance(inputs(i,3),2,2,multi(i,3))
+  enddo
+  call check('reversed visitation order exactly invariant',all(multi==separate))
+  info%time%deltim_days=0.5_wp
+  call initialize(iopt_rout_gamma,2._wp)
+  call check('retained support resized for every cell',all(shape(future)==[n_half,2,2]) .and. all(future==0._wp))
+  call initialize(iopt_no_routing,2._wp)
+  call check('bypass support and zero history',all(shape(future)==[2,2,2]) .and. all(future==0._wp))
   write(*,'(a,i0,a,i0)') 'Checks: ',checks,', failures: ',failures
   if (failures/=0) error stop 'routing history reset checks failed'
 
 contains
+  subroutine advance(input,x,y,output)
+    real(wp), intent(in) :: input
+    integer, intent(in) :: x,y
+    real(wp), intent(out) :: output
+    flux%QSURF=input
+    call Q_OVERLAND(derived,flux,future(:,x,y),route,ierr,message)
+    if (ierr/=0) error stop trim(message)
+    if (route%Q_INSTNT/=input) error stop 'instantaneous runoff changed'
+    output=route%Q_ROUTED
+  end subroutine advance
+
   subroutine initialize(option,delay)
     integer(i4b), intent(in) :: option
     real(wp), intent(in) :: delay
@@ -95,7 +156,7 @@ contains
         expected(i)=expected(i)+input(i-j+1)*derived%FRAC_FUTURE(j)
       enddo
       flux%QSURF=input(i)
-      call Q_OVERLAND(derived,flux,future,route,ierr,message)
+      call Q_OVERLAND(derived,flux,future(:,1,1),route,ierr,message)
       if (ierr/=0) error stop trim(message)
       output(i)=route%Q_ROUTED
       if (route%Q_INSTNT/=input(i)) error stop 'instantaneous runoff changed'
