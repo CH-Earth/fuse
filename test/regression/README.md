@@ -385,3 +385,20 @@ valid reference for the corrected queue ownership. Do not revise reference
 trajectories or calibrations silently. The gamma kernel and bypass
 equations remain unchanged; no network-history or MPI validation is
 implied by these serial tests.
+
+### Task 2.8c — routing horizon bounds
+
+The existing `routing_reset_unit` test also checks one retained bin,
+the standard upper mean delay at daily and six-hourly timesteps, reaching
+the target at the final bin, exhausting the horizon at daily, six-hourly
+and non-dividing timesteps, and the retained probability on either side
+of the existing 0.999 target and 0.99 minimum. An independent half-integer
+gamma CDF verifies the normalized kernel and complete impulse response;
+the queue-inclusive and drained depth balances must close.
+The existing `routing_cells` driver test additionally uses isolated
+custom constraints for long mean delays in both modern physics modes:
+150 days must complete with the truncated, normalized 500-bin kernel;
+200 days must return the existing insufficient-mass diagnostic cleanly.
+Normal physics, whole/chunk output and the independent R oracle are checked.
+The standard constraints, strict paired comparator and historical
+references are unchanged. There are no additional CTest targets.

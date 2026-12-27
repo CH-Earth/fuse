@@ -162,3 +162,15 @@ runoff, aggregated discharge and objectives can change. Preserve prior
 calibration outputs as historical records and rerun/recalibrate affected
 applications. This is not a change to river-network routing history,
 restart semantics, or the existing gamma horizon policy.
+
+### Hillslope routing horizon (Task 2.8c)
+
+The existing gamma unit hydrograph retains bins up to the first cumulative
+probability of at least 0.999, or all available bins if the horizon is
+exhausted. The available count remains the ceiling of 500 days divided by
+the forcing timestep in days. If at least 0.99 probability is captured,
+the retained fractions are normalized as before; less than 0.99 remains an
+initialization error. Task 2.8c bounds the retained count by the available
+bins (the safeguard already present in historical FUSE), preventing an
+out-of-bounds array slice at horizon exhaustion. Neither the existing
+probability thresholds nor the routing equations are changed.

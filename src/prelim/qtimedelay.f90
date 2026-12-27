@@ -100,7 +100,7 @@ contains
      
       end do
      
-      DPARAM%NTDH_NEED = JTIM
+      DPARAM%NTDH_NEED = MIN(JTIM,NTDH) ! DO counter is NTDH+1 on exhaustion
      
       ! make sure enough probability mass was captured
       if (CUMPROB < 0.99_wp) then

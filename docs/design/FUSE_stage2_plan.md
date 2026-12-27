@@ -1,6 +1,6 @@
 # Differentiable FUSE v2 — Stage 2: forward-model correctness
 
-**26 December 2026 · Task 2.8b review checkpoint**
+**26 December 2026 · Task 2.8c review checkpoint**
 
 Status: Stage 1 and Tasks 2.1–2.4a and 2.6 are complete. Task 2.6 was
 committed and pushed by the repository owner to the fork at
@@ -12,8 +12,12 @@ model evaluation (Linux and owner-reported macOS validation passed).
 Task 2.8b isolates that history per local land unit and retains the
 original gamma and bypass equations. The pinned historical FUSE v1 code
 remains untouched. Task 2.8b Linux and owner-reported macOS validation
-passed (12/12 registered CTest tests on each platform). No commit or push
-has been performed by the assistant.
+passed (12/12 registered CTest tests on each platform), and the owner
+reports committing and pushing it to the fork. Task 2.8c restores the
+historical FUSE retained-length bound; existing routing equations and
+probability thresholds remain unchanged. Linux verification is recorded
+below; Task 2.8c macOS validation is pending. No commit or push has been
+performed by the assistant.
 This note distinguishes the user's Stage 2 task numbering from the roadmap
 in design revision 0.2 (where this work is part of Stage 1, forward correctness).
 
@@ -53,7 +57,7 @@ in design revision 0.2 (where this work is part of Stage 1, forward correctness)
 | 2.7 | **Intentionally skipped (owner decision):** Minimum storage and water balance; state initialization, `runtime/fuse_solve.f90`, `physics_orig/fix_states.f90`, `solver_orig/limit_xtry.f90`. | Dry-down, sustained drainage, isolate projections/limiters/round-off with ledger. Do not remove numerical floors or introduce new state solution method without separate decision. |
 | 2.8a | **Implemented; Linux and macOS verification passed:** F04 (evaluation lifecycle subset), reset hillslope-routing queue between independent evaluations in `prelim/qtimedelay.f90`. | Same parameter repetition and A/B/A with a nonempty queue; fresh SCE replay scores for both physics modes, full/chunked runs, gamma/bypass; exact unaffected trajectories, unchanged equations. |
 | 2.8b | **Implemented; Linux and macOS verification passed:** F04 spatial queue isolation in modern original and differentiable physics. | Per-cell direct convolution and exact independent-cell parity; reordered/masked HRUs and grids; chunk and repeated-calibration parity; unchanged gamma/bypass equations. |
-| 2.8c (proposed) | F17 routing horizon guard. | Retain gamma normalization and tail policy; check legal bounds and exhaustion. |
+| 2.8c | **Implemented; Linux verification passed:** F17 routing horizon guard; restore historical retained-length cap and clean initialization-error forwarding. | One-bin and final-bin cases, horizon exhaustion, existing minimum-mass rejection, full impulse and queue-inclusive depth balance, both physics modes and chunk parity. Unchanged thresholds, gamma normalization and routing equations. |
 | 2.9 (proposed) | F14 SCE callback target lifetime. | Optimized/debug portability, sequential evaluations and cleanup. |
 | 2.10 (proposed) | F22 consistent differentiable snow band-area input validation. | Reject invalid differentiable inputs early; keep original-mode tolerance unless explicitly approved. |
 | 2.11 (proposed) | Stage 2 closeout and reference capture. | Review unresolved findings and scope; preserve historical reference data. |
@@ -980,10 +984,9 @@ is accepted for the owner's commit and push to the fork.
   local cell count, including masked cells. No large-domain memory or
   throughput benchmark has been performed. The reduced queue extent
   requires Q_OVERLAND's retained-support loop bound to remain enabled.
-- The existing horizon exhaustion and tail-normalization policy (F17,
-  Task 2.8c) is deliberately not corrected; extreme time-delay/timestep
-  combinations are outside this gate. No restart/warm-start or adjoint
-  routing state semantics are introduced.
+- At the Task 2.8b checkpoint, F17 horizon exhaustion was deferred to
+  Task 2.8c below; the existing tail-normalization policy remains unchanged.
+  No restart/warm-start or adjoint routing state semantics are introduced.
 - The short four-trial SCE tests certify independent score evaluation,
   not optimizer convergence or differentiability. Task 2.9 callback
   lifetime and skipped legacy solver/storage issues remain unchanged.
@@ -994,3 +997,150 @@ is accepted for the owner's commit and push to the fork.
   then commit and push only to the repository owner's fork. The code patch
   intentionally does not modify this plan to avoid conflicts with local
   2.8a documentation edits. No commit or push was performed by the assistant.
+
+
+## Task 2.8c — routing horizon bounds (26 December 2026)
+
+### Scope, defect and minimal implementation
+
+The owner reports Task 2.8b committed and pushed to the fork after Linux
+and macOS verification. A read-only fetch of the fork failed TLS certificate
+verification; the remote-tracking reference remained at
+`61c315ae670bfde30a9c67d69e62db94a2b7efd1`. No certificate check was
+disabled. Reconstructed the independently verified Task 2.8b source
+from that commit plus the verified 2.8a and 2.8b patches
+(SHA-256 3986ea5010ebd6da8cdc182f5f84bfa260611f30b1b8d6bdf954ba245622cd2d
+and 449dbf645ee79c20563fb91048a3234c09f396fe9653ec17c07937efbe38809d);
+every modified file was confirmed byte-identical to the tested source,
+with the latest saved plan (including owner-reported macOS results)
+and unchanged pinned submodules. The actual post-2.8b owner commit hash
+was not obtained. The patch is incremental against that verified code
+base, and the plan is supplied separately to avoid owner document edits
+conflicting with a patch. Historical FUSE and regression references
+are untouched.
+
+Audit finding F17: `src/prelim/qtimedelay.f90` calculates NTDH as the
+ceiling of 500 days divided by forcing timestep (days). The gamma loop
+normally exits when captured cumulative probability reaches 0.999.
+When it exhausts all NTDH bins, the Fortran DO counter becomes NTDH+1;
+the assignment of JTIM to NTDH_NEED caused the subsequent normalization
+slice to exceed the allocated kernel if the cumulative probability was
+at least 0.99 but below 0.999. The original pinned FUSE implementation
+already uses MIN(JTIM,NTDH). Restore precisely that retained-length bound
+in the modern QTIMEDELAY.
+
+The existing gamma shape 2.5, rate 2.5/TIMEDELAY, 500-day nominal horizon,
+ceiling-to-whole-bin rule, target 0.999 and minimum 0.99 cumulative mass,
+retained-fraction normalization, Q_OVERLAND convolution, spatial queue
+ownership and reset, and bypass are unchanged. At horizon exhaustion,
+0.99 to below 0.999 probability is accepted and normalized exactly as
+intended; below 0.99 still returns the existing error. Do not replace the
+modern target with the legacy FUSE epsilon rule.
+
+The new driver rejection test separately exposed an existing diagnostic
+forwarding error: after initialize_run already writes its diagnostic
+directly into message, fuse_evaluate appended an uninitialized cmessage.
+The prior executable rejected a 200-day delay as intended in both modern
+physics modes but emitted extraneous non-text bytes in the error log.
+The only additional production edit is to return directly on that
+initialization error, forwarding the existing diagnostic and error status.
+This is a software error-reporting correction, not a routing-equation
+or scientific change. No other errors, parameter constraints, solvers,
+land physics, objectives, or network code are changed.
+
+### Defect reproduction and acceptance tests
+
+The bounds-checked baseline routing unit test passed 84 assertions before
+the 150-day mean-delay daily case aborted at index 501 of a 500-bin array.
+The earlier read-only probe also found index 2001 of 2000 for six-hourly
+forcing. A mean delay of 200 days remained an intended rejection
+(the fresh baseline also reproduced extraneous diagnostic bytes in both
+physics modes). The standard example parameter interval 0.01--5 days
+(default 1.823) is far from problematic daily support: 5 days needs only
+21 bins. This remains important for user-defined constraints/imported
+parameter vectors. For daily forcing the analytic 99.9% and 99% limits
+occur near mean delays 121.862 and 165.714 days respectively; the
+effective horizon is rounded to whole bins at other timesteps.
+
+The expanded production routing unit test now uses an independent
+closed-form half-integer gamma CDF, derived from the error-function
+recurrence for shape 5/2 instead of the production incomplete-gamma
+routine, to check selected support, normalized nonnegative probabilities,
+full causal impulse response and depth balance both with pending water
+and after the queue drains. Test cases are deliberately separated from
+the cumulative thresholds to avoid floating-point boundary ambiguity.
+
+| TIMEDELAY (days) | Timestep (days) | Retained bins (accepted) | Captured mass | Expected behavior |
+|---:|---:|---:|---:|---|
+| 0.01 | 1 | 1 | 1.000000 | early exit |
+| 5 | 1 | 21 | 0.999190 | early exit |
+| 5 | 0.25 | 83 | 0.999097 | early exit |
+| 121.8 | 1 | 500 | 0.999005 | target met at final bin |
+| 150 | 1 | 500 | 0.994823 | exhaust, normalize |
+| 150 | 0.25 | 2000 | 0.994823 | exhaust, normalize |
+| 150 | 7 | 72 | 0.995105 | exhaust, normalize, effective horizon 504 days |
+| 122 | 1 | 500 | 0.998990 | just below target, normalize |
+| 165 | 1 | 500 | 0.990266 | above minimum, normalize |
+| 166 | 1 | — | 0.989892 | reject |
+| 200 | 1 | — | 0.971457 | reject |
+
+The existing routing_cells synthetic NetCDF integration script extends
+only its isolated test constraints to a 250-day upper bound. For both
+modern physics modes, a 150-day mean must complete with the independently
+normalized 500-bin R gamma kernel; the physical states, fluxes, generated
+runoff and time/observations must match the ordinary gamma case exactly;
+whole/chunk results must be exact and RMSE independently agree. A 200-day
+delay must return nonzero with the existing insufficient-mass diagnostic,
+without appended invalid text or NUL bytes. The standard configuration
+and prior 200 spatial-routing checks are unchanged. No new CTest target.
+
+### Linux verification
+
+Native GNU Fortran 14.2.0/CMake 3.31.6/R 4.5.0, same toolchain and pinned
+submodules as the 2.8b Linux build. Serial Release and standalone Debug
+with runtime/bounds and invalid/zero/overflow checks. No historical
+reference is replaced or promoted.
+
+| Gate | Result |
+|---|---|
+| Expanded routing_reset_unit against pre-fix Debug source | 84 PASS, expected bounds abort at index 501 |
+| Final routing_reset_unit Release | 133 PASS, 0 FAIL |
+| Final routing_reset_unit Debug | 133 PASS, 0 FAIL |
+| Independent impulse/kernel agreement (unit) | Maximum absolute error 1.46e-15 |
+| Final routing_cells R integration | 206 PASS, 0 FAIL |
+| Newly accepted 150-day driver cases | Both modes; exact generated runoff and physical arrays; exact full/chunk parity; maximum independent gamma convolution discrepancy 3.0e-9 mm/day |
+| Below-99% driver rejection | 2/2 clean nonzero exits, expected existing diagnostic |
+| CTest Release (existing 12 registered tests) | 12/12 pass, 0 failures |
+| Existing network output_network_chunks.R | 4/4 pass; exact saved output/parameter arrays vs verified 2.8b |
+| Fresh base and final strict full paired regression vs 2.8b | Each 102 PASS, 1 unchanged historical legacy phase XFAIL, 0 FAIL, 0 DIFF |
+| Independent strict saved-array gate | 103/103 daily RDS and all raw parameter/statistic arrays exact across the native 2.8b reference, fresh base and final candidate |
+| Independent existing spatial cases | 48/48 raw fixed-vector and fresh idx output/parameter arrays exact; both short SCE parameter/statistic arrays exact |
+| Independent clean-checkout patch verification | All six source/test/user-guide files byte-identical to tested revision; git apply --check and diff --check pass |
+
+No unexpected scientific numerical differences were observed. The existing
+multi-cell routing and evaluation correction remains exact. The only new
+valid results are the deliberately exercised previously unsafe horizon
+exhaustion cases; no historical baseline is rewritten. The verification
+archive retains the raw valid trajectories, prior reference, independent
+comparison records and complete final build/test logs. The reproducing
+baseline's malformed error output is represented by its diagnostic prefix,
+exit status, byte counts and raw log hash, rather than distributing the
+uninitialized bytes.
+
+### Limits and next steps
+
+- No general parameter-validation refactor, new warning/output schema,
+  horizon extension, probability diagnostic API, or threshold change.
+  Finite positive TIMEDELAY and forcing timesteps in the tested
+  representable range are assumed; nonfinite/invalid values and
+  integer-overflow/resource-exhaustion scenarios are not newly certified.
+  Captured mass is reported in the test evidence only.
+- Tests certify the serial routing kernel and modern driver, not
+  differentiability of changing support, restart semantics, MPI,
+  multirank reduction, large-domain memory/performance or network state
+  initialization (F16). Task 2.9 and the deliberately skipped solver and
+  storage defects remain unchanged.
+- Task 2.8c macOS validation is pending. Apply the incremental patch on
+  the owner's already committed 2.8b fork branch, review the separate
+  plan update against the local version and build/run the 12 CTest tests.
+  No commit or push is performed by the assistant.

@@ -76,7 +76,7 @@ MODULE fuse_evaluate_module
 
     ! populate parameter structures and initialize states
     call initialize_run(info, XPAR, work, domain, ierr, message)
-    if (ierr /= 0) then; message = trim(message)//trim(cmessage); return; end if
+    if (ierr /= 0) return ! initialize_run already returns the diagnostic in message
     
     ! initialize timing
     CALL CPU_TIME(T1)

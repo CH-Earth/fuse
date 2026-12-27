@@ -57,11 +57,20 @@ make_input <- function(ids,grid) {
   nc_close(d)
 }
 
-run <- function(id,ids,mode,gamma,grid=FALSE,chunk=NULL,runmode="def",extra=character()) {
+run <- function(id,ids,mode,gamma,grid=FALSE,chunk=NULL,runmode="def",extra=character(),delay=NULL,reject=FALSE) {
   w <- path(out,id); dir.create(w); prev <- setwd(w); on.exit(setwd(prev))
   cfg <- cfg0; cfg$chunk <- chunk
   if(gamma) cfg$tuple <- sub("no_routing","rout_gamma",cfg$tuple,fixed=TRUE)
+  if(!is.null(delay)) cfg$params <- list(TIMEDELAY=delay)
   ctl <- configure(cfg,FALSE)
+  # Horizon tests use an explicitly extended upper bound in the isolated
+  # fixture only, not the repository's standard constraints (0.01--5 days).
+  if(!is.null(delay)) {
+    f <- one(".","Constraints.*[.]txt$")
+    a <- lines(f); i <- grep(" TIMEDELAY ",a,fixed=TRUE); stopifnot(length(i)==1)
+    substr(a[i],25,33) <- sprintf("%9.3f",250)
+    writeLines(a,f)
+  }
   make_input(ids,grid)
   a <- lines(ctl); i <- grep("^variables =",a); j <- min(which(a=="]" & seq_along(a)>i))
   a <- c(a[seq_len(i)],paste0('  "',c(fields,"q_obs"),'"',c(rep(",",length(fields)),"")),a[j:length(a)])
@@ -74,6 +83,13 @@ run <- function(id,ids,mode,gamma,grid=FALSE,chunk=NULL,runmode="def",extra=char
   nu <- one(".","Numerix.*[.]txt$"); writeLines(c(lines(nu),as.character(mode)),nu)
   st <- system2(exe,c("-d",basin,"-c",ctl,"-m",runmode,extra),stdout="log",stderr="log",timeout=120)
   log <- lines("log")
+  if(reject) {
+    rawlog <- readBin("log","raw",n=file.info("log")$size)
+    stopifnot(st!=0,!any(rawlog==as.raw(0)),all(validUTF8(log)),
+              !any(trimws(log)=="Done"),
+              any(endsWith(trimws(log),"initialize_run/QTIMEDELAY/not enough bins in dparam%frac_future")))
+    return(invisible(NULL))
+  }
   if(st!=0 || !any(trimws(log)=="Done")) stop("Incomplete simulation: ",id,"; see log")
   file <- one(w,paste0("para_",runmode,"[.]nc$"))
   par <- with_nc(file,function(d) list(delay=getvar(d,"TIMEDELAY"),score=getvar(d,"metric_val")))
@@ -104,7 +120,11 @@ exact <- function(x,y) identical(x,y,num.eq=FALSE)
 near <- function(x,y) is.finite(x)&&is.finite(y)&&abs(x-y)<=2e-6*max(1,abs(y))
 convolve <- function(q,td) {
   cdf <- pgamma(seq_len(500),shape=2.5,rate=2.5/td)
-  n <- which(cdf>=.999)[1]; stopifnot(!is.na(n))
+  n <- which(cdf>=.999)[1]
+  if(is.na(n)) {
+    stopifnot(tail(cdf,1)>=.99)
+    n <- length(cdf)
+  }
   k <- diff(c(0,cdf[seq_len(n)])); k <- k/sum(k)
   vapply(seq_along(q),function(j) {
     l <- seq_len(min(j,n))
@@ -188,6 +208,37 @@ for(mode in 0:1) {
     })
   }
 }
+# Task 2.8c: use the full driver with an extended mean delay, retaining
+# the 500 available daily bins if at least 99% mass is captured. Confirm
+# rejection below 99% without changing either physics mode's land output.
+horizon <- list()
+for(mode in 0:1) {
+  prefix <- paste0("mode",mode,"_horizon_")
+  full <- NULL
+  check(paste0(prefix,"accepted_oracle"),{
+    full <- run(paste0(prefix,"full"),c("A","B"),mode,TRUE,delay=150)
+    stopifnot(exact(full$par$delay,150),pgamma(500,2.5,rate=2.5/150)>=.99,
+              pgamma(500,2.5,rate=2.5/150)<.999)
+    normal <- readRDS(path(out,paste0("mode",mode,"_gamma_AB"),"arrays.rds"))$output
+    for(f in setdiff(names(full$z),"q_routed")) stopifnot(exact(full$z[[f]],normal[[f]]))
+    want <- t(vapply(c("A","B"),function(cell) convolve(full$z$q_instnt[cell,],150),numeric(nt)))
+    err <- max(abs(full$z$q_routed-want))
+    score <- sqrt(mean((colSums(want*areas[c("A","B")])/sum(areas[c("A","B")])-obs)^2))
+    horizon[[prefix]] <- data.frame(case=prefix,captured=pgamma(500,2.5,rate=2.5/150),
+                                     max_oracle_delta=err,score=full$par$score,expected_score=score)
+    stopifnot(err<=2e-5*max(1,max(abs(want))),near(full$par$score,score))
+  })
+  check(paste0(prefix,"chunk_exact"),{
+    stopifnot(!is.null(full))
+    chunk <- run(paste0(prefix,"chunk"),c("A","B"),mode,TRUE,chunk=7,delay=150)
+    stopifnot(exact(full$z,chunk$z),exact(full$par,chunk$par))
+  })
+  check(paste0(prefix,"reject_below_minimum"),{
+    stopifnot(pgamma(500,2.5,rate=2.5/200)<.99)
+    run(paste0(prefix,"reject"),c("A","B"),mode,TRUE,delay=200,reject=TRUE)
+  })
+}
+if(length(horizon)) write.csv(do.call(rbind,horizon),path(out,"horizon.csv"),row.names=FALSE)
 write.csv(do.call(rbind,replays),path(out,"replays.csv"),row.names=FALSE)
 tab <- do.call(rbind,rows)
 write.csv(tab,path(out,"status.csv"),row.names=FALSE)

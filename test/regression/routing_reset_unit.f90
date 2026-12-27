@@ -1,4 +1,4 @@
-! Direct lifecycle test of the production hillslope-routing routines, Task 2.8a.
+! Direct tests of the production hillslope-routing routines, Tasks 2.8a-c.
 program routing_reset_unit
   use nrtype, only: wp, i4b
   use info_types, only: fuse_info
@@ -118,10 +118,101 @@ program routing_reset_unit
   call check('retained support resized for every cell',all(shape(future)==[n_half,2,2]) .and. all(future==0._wp))
   call initialize(iopt_no_routing,2._wp)
   call check('bypass support and zero history',all(shape(future)==[2,2,2]) .and. all(future==0._wp))
+  ! Task 2.8c: distinguish reaching the target at the last bin from
+  ! exhausting the horizon. Retain the existing 99.9% target, 99% minimum,
+  ! 500-day horizon and ceiling-to-whole-bin policy.
+  info%space%nx_local=1; info%space%ny_local=1
+  call test_horizon('one retained bin',0.01_wp,1._wp,1)
+  call test_horizon('upper bound daily',5._wp,1._wp,21)
+  call test_horizon('upper bound six-hourly',5._wp,0.25_wp,83)
+  call test_horizon('target at final bin',121.8_wp,1._wp,500)
+  call test_horizon('exhaustion daily',150._wp,1._wp,500)
+  call test_horizon('exhaustion six-hourly',150._wp,0.25_wp,2000)
+  call test_horizon('exhaustion rounded horizon',150._wp,7._wp,72)
+  call test_horizon('just below target at horizon',122._wp,1._wp,500)
+  call test_horizon('above minimum at horizon',165._wp,1._wp,500)
+  call test_horizon('below minimum at horizon',166._wp,1._wp,0)
+  call test_horizon('insufficient mass',200._wp,1._wp,0)
   write(*,'(a,i0,a,i0)') 'Checks: ',checks,', failures: ',failures
-  if (failures/=0) error stop 'routing history reset checks failed'
+  if (failures/=0) error stop 'routing checks failed'
 
 contains
+  ! Independent closed form of the regularized gamma CDF for shape 5/2.
+  ! This uses the half-integer recurrence, not the production GAMMP.
+  real(wp) function gamma_cdf(t,delay) result(p)
+    real(wp), intent(in) :: t,delay
+    real(wp) :: x
+    x=2.5_wp*t/delay
+    p=erf(sqrt(x))-2._wp/sqrt(acos(-1._wp))*sqrt(x)*exp(-x)*(1._wp+2._wp*x/3._wp)
+  end function gamma_cdf
+
+  subroutine test_horizon(label,delay,dt,expected_bins)
+    character(len=*), intent(in) :: label
+    real(wp), intent(in) :: delay,dt
+    integer, intent(in) :: expected_bins ! 0 means insufficient mass; reject
+    integer :: n,j,nmax
+    real(wp) :: cdf,prev,pulse,q,total,first_balance,err
+    real(wp), allocatable :: oracle(:)
+    info%time%deltim_days=dt
+    SMODL%iQ_TDH=iopt_rout_gamma
+    par%TIMEDELAY=delay
+    nmax=ceiling(500._wp/dt)
+    allocate(oracle(nmax))
+    prev=0._wp
+    n=nmax
+    do j=1,nmax
+      cdf=gamma_cdf(real(j,wp)*dt,delay)
+      oracle(j)=max(0._wp,cdf-prev)
+      prev=cdf
+      if (cdf>=0.999_wp) then
+        n=j
+        exit
+      end if
+    end do
+
+    write(*,'(a,a,a,f10.6,a,i0)') 'Horizon case: ',label,', captured mass = ',cdf,', bins = ',n
+    call QTIMEDELAY(info,par,derived,future,ierr,message)
+    if (expected_bins==0) then
+      call check(label//' oracle below minimum',cdf<0.99_wp)
+      call check(label//' reports insufficient mass',ierr==100 .and. &
+                 index(message,'not enough bins')>0)
+      return
+    end if
+    call check(label//' oracle support and minimum',n==expected_bins .and. cdf>=0.99_wp)
+    call check(label//' initialization succeeds',ierr==0)
+    if (ierr/=0) return
+    call check(label//' bounded retained bins',derived%NTDH_NEED==expected_bins .and. &
+               size(derived%FRAC_FUTURE)==nmax)
+    call check(label//' queue shape and cold start',all(shape(future)==[expected_bins,1,1]) .and. &
+               all(future==0._wp))
+    ! Do not index potentially malformed storage if the checks above failed.
+    if (derived%NTDH_NEED/=expected_bins .or. size(derived%FRAC_FUTURE)<n .or. &
+        size(future,1)/=expected_bins .or. n/=expected_bins) return
+    oracle(:n)=oracle(:n)/sum(oracle(:n))
+    call check(label//' normalized nonnegative fractions', &
+               all(derived%FRAC_FUTURE(:n)>=0._wp) .and. &
+               abs(sum(derived%FRAC_FUTURE(:n))-1._wp)<1.e-12_wp)
+    call check(label//' independent normalized gamma kernel', &
+               maxval(abs(derived%FRAC_FUTURE(:n)-oracle(:n)))<1.e-10_wp)
+    ! A one-unit impulse followed by zeros must reproduce the complete
+    ! independent kernel and empty the retained queue. Test the depth
+    ! balance both while water may remain in the queue and after draining.
+    total=0._wp; err=0._wp
+    do j=1,n
+      pulse=0._wp
+      if (j==1) pulse=1._wp
+      call advance(pulse,1,1,q)
+      total=total+q
+      err=max(err,abs(q-oracle(j)))
+      if (j==1) first_balance=dt*(1._wp-total-sum(future))
+    end do
+    call check(label//' independent impulse response',err<1.e-10_wp)
+    call check(label//' mass balance including pending queue',abs(first_balance)<1.e-12_wp)
+    call check(label//' full impulse depth and empty queue',abs(dt*(total-1._wp))<1.e-12_wp .and. &
+               all(future==0._wp))
+    write(*,'(a,es16.8)') 'Maximum impulse/kernel error: ',err
+  end subroutine test_horizon
+
   subroutine advance(input,x,y,output)
     real(wp), intent(in) :: input
     integer, intent(in) :: x,y
