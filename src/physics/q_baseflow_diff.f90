@@ -22,6 +22,7 @@ contains
   USE nrtype                                            ! variable types, etc.
   USE work_types, only: fuse_work                       ! fuse work type
   USE model_defn                                        ! model definition structure
+  use smoothers, only: smooth_power, power_eps
   USE model_defnames
   IMPLICIT NONE
   ! input-output
@@ -30,7 +31,7 @@ contains
   ! derivatives
   logical(lgt)                           :: comp_dflux  ! flag to compute flux derivatives
   integer(i4b)                           :: iState      ! state index
-  real(wp)                               :: phi         ! scaled water storage, phi=w/ws
+  real(wp)                               :: phi, dphi_dx
   real(wp)                               :: dqb_dw      ! derivative in baseflow flux w.r.t. water store
   ! -------------------------------------------------------------------------------------------------
   ! associate variables with elements of data structure
@@ -66,11 +67,9 @@ contains
     associate(qbsat=>DPARAM%QBSAT, w=>TSTATE%WATR_2, ws=>MPARAM%MAXWATR_2, p=>MPARAM%QB_POWR)
  
     ! ----- compute flux ------------------------------------------------------------------
-    phi             = w/ws
-    M_FLUX%QBASE_2  = qbsat*phi**p
-
-    ! ----- compute derivative ------------------------------------------------------------
-    if(comp_dflux) dqb_dw = (qbsat*p/ws)*phi**(p - 1._wp)
+    call smooth_power(w/ws, p, power_eps, phi, dphi_dx)
+    M_FLUX%QBASE_2 = qbsat*phi
+    if(comp_dflux) dqb_dw = qbsat*dphi_dx/ws
 
     end associate
    

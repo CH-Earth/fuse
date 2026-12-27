@@ -1,8 +1,8 @@
 ! WB3b.2a: evaluate production soil constitutive functions and tendencies
 ! at admissible states, without calling any numerical integration method.
-! Characterization mode reproduces the specific WB3a defects. Strict mode
-! enforces the intended boundary contract (expected to fail before WB3b.2b/c).
+! Preserve original characterization and isolate the outstanding dry ET defect.
 program constitutive_boundary_unit
+  use smoothers, only: power_eps, smooth_power
   use nrtype
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use model_defn, only: SMODL, CSTATE, NSTATE
@@ -18,6 +18,9 @@ program constitutive_boundary_unit
   use xtry_2_str_module, only: XTRY_2_STR
   use str_2_xtry_module, only: STR_2_XTRY
   use mod_derivs_diff_module, only: MOD_DERIVS_DIFF
+  use qsatexcess_diff_module, only: QSATEXCESS_DIFF
+  use qpercolate_diff_module, only: QPERCOLATE_DIFF
+  use q_baseflow_diff_module, only: Q_BASEFLOW_DIFF
   implicit none
 
   real(wp), parameter :: tol=1.e-10_wp, derivative_tol=1.e-7_wp
@@ -46,7 +49,7 @@ program constitutive_boundary_unit
   character(len=256) :: context
   integer :: i,j,k,l,m,n,original_cases=0,diff_cases=0
   integer :: combinations=0,capacity_leaks=0,diff_area_defects=0,diff_capacity_defects=0,derivative_defects=0
-  integer :: violations=0
+  integer :: violations=0, exponent_checks=0
   integer :: leaked_faces(9)=0
   type(fuse_work) :: work
 
@@ -154,8 +157,10 @@ program constitutive_boundary_unit
         enddo
       enddo
       call diff_derivative_at_zero()
+      call diff_exponent_partials()
     enddo
   enddo
+  print *, 'PASS: direct differentiable flux exponent partials, checks=',exponent_checks
   print *, 'Differentiable evaluations=',diff_cases,' area defects=',diff_area_defects, &
     ' capacity defects=',diff_capacity_defects,' derivative defects=',derivative_defects
 
@@ -168,8 +173,8 @@ program constitutive_boundary_unit
   else
     context='characterization coverage'
     call require(all(leaked_faces>0),'must demonstrate original overflow defect at every finite state type')
-    call require(diff_area_defects>0,'must demonstrate differentiable area defect')
-    call require(diff_capacity_defects>0,'must demonstrate differentiable upper-capacity defect')
+    call require(diff_area_defects==0,'differentiable area bounds')
+    call require(diff_capacity_defects==0,'differentiable capacity bounds')
     call require(derivative_defects>0,'must demonstrate dry Jacobian defect')
     print *, 'PASS: WB3b.2a boundary characterization'
   endif
@@ -407,7 +412,7 @@ contains
 
   subroutine diff_case(fu,fw,p,pet)
     real(wp), intent(in) :: fu,fw,p,pet
-    real(wp) :: x(2),g(2),jac(2,2),z,u,expected,a
+    real(wp) :: x(2),g(2),jac(2,2),z,a,dx,ref
     write(context,'(a,f8.3,a,f4.1,4(a,es11.3))') 'diff b=',MPARAM%AXV_BEXP, &
       ' exponent=',MPARAM%PERCEXP,' U/C=',fu,' W/C=',fw,' P=',p,' PET=',pet
     diff_cases=diff_cases+1
@@ -426,12 +431,17 @@ contains
          MPARAM%AXV_BEXP==.25_wp.and.MPARAM%PERCEXP==1._wp) then
         print *, 'ARNO full example: area=',a,' upper tendency mm/day=',g(1)
       endif
-      if(.not.strict) then
-        z=1._wp-fu
-        u=.5_wp*(z+sqrt(z*z+1.e-4_wp))
-        expected=1._wp-u**MPARAM%AXV_BEXP
-        call near(a,expected,'legacy differentiable ARNO area')
-      endif
+      ! Use the actual stored depths. At small b the full-face slope is steep.
+      z=1._wp-x(1)/MPARAM%MAXWATR_1
+      call reference_power(z,MPARAM%AXV_BEXP,ref,dx)
+      call near(a,1._wp-ref,'ARNO area')
+      call near(work%adj%df_dS(1)%SATAREA,dx/MPARAM%MAXWATR_1,'ARNO state derivative')
+      call reference_power(fu,MPARAM%PERCEXP,ref,dx)
+      call near(q%QPERC_12,MPARAM%PERCRTE*ref,'total-water percolation')
+      call near(jac(2,1),MPARAM%PERCRTE*dx/MPARAM%MAXWATR_1,'percolation state derivative')
+      call reference_power(fw,MPARAM%QB_POWR,ref,dx)
+      call near(q%QBASE_2,DPARAM%QBSAT*ref,'unlimited baseflow')
+      call near(jac(2,2),-DPARAM%QBSAT*dx/MPARAM%MAXWATR_2,'baseflow state derivative')
       if(a< -tol.or.a>1._wp+tol.or.q%QSURF< -tol.or.q%QSURF>p+tol.or. &
          (fu==0._wp.and.abs(a)>tol).or. &
          (fu==1._wp.and.abs(a-1._wp)>tol)) then
@@ -445,8 +455,6 @@ contains
       if(fw==0._wp) then
         call near(q%QBASE_2,0._wp,'differentiable dry baseflow')
         call require(g(2)>=-tol,'differentiable dry lower tendency')
-        call near(jac(2,2),merge(-DPARAM%QBSAT/MPARAM%MAXWATR_2,0._wp, &
-          MPARAM%QB_POWR==1._wp),'dry baseflow derivative')
       endif
       call near(q%OFLOW_2,0._wp,'unlimited reservoir has no overflow')
       if(fu==1._wp.and.g(1)>tol) then
@@ -456,11 +464,94 @@ contains
     end associate
   end subroutine
 
+  subroutine reference_power(x,p,value,slope)
+    real(wp), intent(in) :: x,p
+    real(wp), intent(out) :: value,slope
+    real(wp) :: tau,l,l1,scale,logistic
+    ! Independent scaled softplus reference.
+    tau=power_eps/log(2._wp)
+    l=x/tau+log(1._wp+exp(-x/tau))
+    l1=1._wp/tau+log(1._wp+exp(-1._wp/tau))
+    scale=(l/l1)**(p-1._wp)
+    logistic=1._wp/(1._wp+exp(-x/tau))
+    value=x*scale
+    slope=scale*(1._wp+(p-1._wp)*(x/tau)*logistic/l)
+  end subroutine
+
+  subroutine diff_exponent_partials()
+    ! Direct partials at fixed state, capacities, rates and QBSAT.
+    ! These test production fluxes; the total QB_POWR derivative also
+    ! requires the derived QBSAT sensitivity in a future tangent stage.
+    real(wp), parameter :: h=1.e-5_wp
+    real(wp), parameter :: sample_u(*)=[0._wp,power_eps/100._wp,power_eps,.5_wp,1._wp-power_eps,1._wp]
+    real(wp), parameter :: sample_w(*)=[0._wp,power_eps/100._wp,power_eps,.5_wp,1._wp,1.2_wp]
+    real(wp) :: x(2),fu,fw,v,dx,dp,qplus,qminus,base
+    integer :: i
+    associate(pa=>work%par%param_adjust,pd=>work%par%param_derive,q=>work%step%flux)
+      work%step%force%PET=0._wp
+      do i=1,size(sample_u)
+        x=[sample_u(i)*pa%MAXWATR_1,sample_w(i)*pa%MAXWATR_2]
+        fu=x(1)/pa%MAXWATR_1
+        fw=x(2)/pa%MAXWATR_2
+        call XTRY_2_STR(x,work%step%state1)
+        work%step%flux=zero_flux
+        work%step%flux%EFF_PPT=10._wp
+
+        write(context,'(a,3(a,es12.4))') 'ARNO exponent FD',' b=',pa%AXV_BEXP,' U/C=',fu,' W/C=',fw
+        base=pa%AXV_BEXP
+        call smooth_power(1._wp-fu,base,power_eps,v,dx,dp)
+        pa%AXV_BEXP=base+h
+        call QSATEXCESS_DIFF(work)
+        qplus=q%SATAREA
+        pa%AXV_BEXP=base-h
+        call QSATEXCESS_DIFF(work)
+        qminus=q%SATAREA
+        pa%AXV_BEXP=base
+        call check_exponent(-dp,(qplus-qminus)/(2._wp*h))
+
+        context='percolation exponent FD'
+        base=pa%PERCEXP
+        call smooth_power(fu,base,power_eps,v,dx,dp)
+        pa%PERCEXP=base+h
+        call QPERCOLATE_DIFF(work)
+        qplus=q%QPERC_12/pa%PERCRTE
+        pa%PERCEXP=base-h
+        call QPERCOLATE_DIFF(work)
+        qminus=q%QPERC_12/pa%PERCRTE
+        pa%PERCEXP=base
+        call check_exponent(dp,(qplus-qminus)/(2._wp*h))
+
+        context='baseflow exponent FD at fixed QBSAT'
+        base=pa%QB_POWR
+        call smooth_power(fw,base,power_eps,v,dx,dp)
+        pa%QB_POWR=base+h
+        call Q_BASEFLOW_DIFF(work)
+        qplus=q%QBASE_2/pd%QBSAT
+        pa%QB_POWR=base-h
+        call Q_BASEFLOW_DIFF(work)
+        qminus=q%QBASE_2/pd%QBSAT
+        pa%QB_POWR=base
+        call check_exponent(dp,(qplus-qminus)/(2._wp*h))
+      enddo
+    end associate
+  end subroutine diff_exponent_partials
+
+  subroutine check_exponent(analytic,fd)
+    real(wp), intent(in) :: analytic,fd
+    call require(all(ieee_is_finite([analytic,fd])),'finite exponent partial')
+    ! A small absolute allowance is needed for ARNO near area=1.
+    if(abs(analytic-fd)>1.e-10_wp+2.e-7_wp*max(abs(analytic),abs(fd))) then
+      print *, 'analytic=',analytic,' FD=',fd
+      call require(.false.,'flux exponent partial')
+    endif
+    exponent_checks=exponent_checks+1
+  end subroutine check_exponent
+
   subroutine diff_derivative_at_zero()
     real(wp) :: x(2),g0(2),g1(2),jac(2,2),h,estimate(2)
     context='differentiable zero-storage inward Jacobian'
     ! Use zero precipitation to isolate ET and power percolation. The
-    ! perturbation lies inside both current sfrac flat intervals.
+    ! perturbation lies inside the remaining ET sfrac flat interval.
     h=1.e-9_wp
     x=0._wp
     call XTRY_2_STR(x,work%step%state1)
@@ -474,19 +565,15 @@ contains
     call MOD_DERIVS_DIFF(work,g1)
     estimate=(g1-g0)/h
     call require(all(ieee_is_finite(jac)).and.all(ieee_is_finite(estimate)),'finite dry derivative')
+    call near(estimate(2),jac(2,1),'inward percolation derivative')
+    call near(sum(estimate),0._wp,'legacy flat dry ET response')
     if(.not.strict) then
-      call near(estimate(1),0._wp,'legacy flat dry upper derivative')
-      call near(estimate(2),0._wp,'legacy flat dry percolation derivative')
-      expected_dry_jacobian: block
-        real(wp) :: ev,dp,c
+      expected_dry_et: block
+        real(wp) :: ev,c
         c=DPARAM%MAXTENS_1
         ev=4._wp*.5_wp*(1._wp+c/sqrt(c*c+1.e-4_wp))/c
-        c=MPARAM%MAXWATR_1
-        dp=0._wp
-        if(MPARAM%PERCEXP==1._wp) dp=MPARAM%PERCRTE*.5_wp*(1._wp+c/sqrt(c*c+1.e-4_wp))/c
-        call near(jac(1,1),-ev-dp,'legacy incorrect ET and percolation Jacobian')
-        call near(jac(2,1),dp,'legacy incorrect percolation Jacobian')
-      end block expected_dry_jacobian
+        call near(sum(jac(:,1)),-ev,'legacy incorrect dry ET derivative')
+      end block expected_dry_et
     endif
     if(MPARAM%AXV_BEXP==.25_wp.and.MPARAM%PERCEXP==1._wp) then
       print *, 'Dry Jacobian example: analytic=',jac(:,1),' inward FD=',estimate

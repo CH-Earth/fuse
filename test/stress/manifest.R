@@ -9,7 +9,7 @@ century_dir <- "~/data/fuse/century"
 modern_exe <- file.path(fuse_dir, "bin/fuse.exe")
 legacy_exe <- "~/models/fuse-legacy/bin/fuse.exe"
 
-experiment <- "paired_2x1000_wb2"
+experiment <- "paired_2x1000_wb3"
 case_names <- c("CAN_05BB001", "USA_02069700")
 # For all 112, replace the preceding line with:
 # case_names <- readLines(file.path(script_dir, "century_basins.txt"))

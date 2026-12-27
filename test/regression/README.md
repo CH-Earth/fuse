@@ -607,20 +607,39 @@ floor. It exercises:
   powers 1 and 2, multiple forcing combinations and a dry inward
   finite-difference Jacobian comparison.
 
-A baseline PASS requires the specific WB3a defects to be reproduced.
-The original full-face tendency must match the independent logistic
-residual formula, and all finite state types must exhibit the defect.
-The differentiable area must match the historical formula and the dry
-Jacobian must match its known incorrect value, while an inward difference
-confirms the flat response. CTest checks both process status and the final
-completion marker, so a bare STOP in an inherited routine cannot pass.
+### WB3b.2a power smoother (differentiable soil only)
+
+The supported two-store path uses the normalized factorized softplus
+
+`f = x*(s(x)/s(1))**(p-1)` with `s(x) = x + tau*log(1 + exp(-x/tau))`
+and `tau = eps/log(2)`, so `s(0) = eps`. This replaces the quadratic
+power smoother for the ARNO
+deficit, total-water percolation and unlimited power baseflow. Inputs
+are dimensionless. The physical domain is x >= 0, p > 0, eps > 0.
+Groundwater may exceed its reference scale. The constitutive evaluator
+expects admissible trial inputs and does not clamp states.
+The shared experimental width `power_eps = 1e-6` needs further solver
+and recession testing. A small width can make the ARNO slope very steep.
+The optional exponent partial holds x and eps fixed. It does not include
+derived parameter sensitivities such as the dependence of QBSAT on QB_POWR.
+
+`smooth_power_unit` checks values, exact endpoints, linear identity,
+monotonicity and state/exponent finite differences for 11 powers and
+three widths. The boundary test checks the production fluxes and their
+state derivatives, and checks direct exponent partials for ARNO,
+percolation and baseflow by perturbing each production parameter while
+holding derived parameters fixed. Full parameter tangents remain out of
+scope. It requires zero differentiable area and capacity
+defects. It still characterizes the dry ET derivative mismatch and
+the original logistic residual at each finite state type. CTest checks
+the boundary test completion marker to catch an early bare STOP.
 
 From the repository root (reuse the configured build, which writes
 executables to bin/):
 
 ```sh
 cmake --build cmake-build-wb1 --parallel 8
-ctest --test-dir cmake-build-wb1 -R '^(constitutive_boundary_unit|physics_mode|storage_floor(_unit)?)$' --output-on-failure
+ctest --test-dir cmake-build-wb1 -R '^(smooth_power_unit|constitutive_boundary_unit|physics_mode|storage_floor(_unit)?)$' --output-on-failure
 ```
 
 The same native test has a strict mode for the subsequent corrections:
@@ -629,11 +648,9 @@ The same native test has a strict mode for the subsequent corrections:
 bin/constitutive_boundary_unit --require-admissibility
 ```
 
-At WB3b.2a this command is expected to return 1 and report counted
-violations, not crash or terminate early. Once the constitutive corrections
-and dry derivative correction are in place, require it to pass and switch
-CTest to strict mode. Keep the WB3a full-step regression separate until
-the solver and state-update changes land.
+Strict mode still includes the original physics. Expect exit status 1
+from the original capacity violations and the remaining differentiable
+dry ET derivative mismatch. Keep the full-step regression separate.
 
 This is a sampled soil boundary test, not a proof over all parameters,
 nor a snow, canopy, routing, discrete integration or sensitivity test.

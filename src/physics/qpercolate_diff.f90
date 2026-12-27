@@ -22,7 +22,7 @@ contains
   USE work_types, only: fuse_work                       ! fuse work type
   USE model_defn                                        ! model definition structure
   USE model_defnames                                    ! model definition names
-  use smoothers, only : sfrac, dsfrac                   ! smoothed fraction, derivative
+  use smoothers, only : sfrac, dsfrac, smooth_power, power_eps
   IMPLICIT NONE
   ! input-output
   type(fuse_work), intent(inout)         :: fuseStruct  ! fuse work structure
@@ -32,7 +32,7 @@ contains
   integer(i4b)                           :: iState      ! state index
   real(wp)                               :: phi         ! smoothed fraction of free water
   real(wp)                               :: dphi_dx     ! derivative in smoothed fraction of free water
-  real(wp)                               :: df_dpsi     ! derivative of flux w.r.t. fraction
+  real(wp)                               :: response, dresponse_dx
   real(wp)                               :: dqperc_dx   ! derivative of percolation fux w.r.t. water state
   REAL(WP)                               :: LZ_PD       ! lower zone percolation demand
   real(wp), parameter                    :: ms=1.e-4_wp ! smoothing in sfrac(smax) function
@@ -61,28 +61,23 @@ contains
      ! short-cuts
      associate(k=>MPARAM%PERCRTE, c=>MPARAM%PERCEXP)
  
-      ! compute fractions
       select case(SMODL%iQPERC)
-       case(iopt_perc_w2sat); phi = sfrac(TSTATE%WATR_1, MPARAM%MAXWATR_1, ms)
-       case(iopt_perc_f2sat); phi = sfrac(TSTATE%FREE_1, DPARAM%MAXFREE_1, ms)
-      end select ! no need for default since already in block
-     
-      ! ----- compute flux ----------------------------------------------------------------
-      M_FLUX%QPERC_12 = k*phi**c
+       case(iopt_perc_w2sat)
+        ! Total storage already has a physical upper bound.
+        call smooth_power(TSTATE%WATR_1/MPARAM%MAXWATR_1, c, power_eps, response, dresponse_dx)
+        if(comp_dflux) dqperc_dx = k*dresponse_dx/MPARAM%MAXWATR_1
+       case(iopt_perc_f2sat)
+        ! Outside the differentiable allowlist. Preserve the free-water law.
+        phi = sfrac(TSTATE%FREE_1, DPARAM%MAXFREE_1, ms)
+        response = phi**c
+        if(comp_dflux)then
+          dphi_dx = dsfrac(TSTATE%FREE_1, DPARAM%MAXFREE_1, ms)
+          dqperc_dx = k*c*phi**(c - 1._wp)*dphi_dx
+        endif
+      end select
+      M_FLUX%QPERC_12 = k*response
 
-     ! ----- compute derivative ----------------------------------------------------------
-     if(comp_dflux)then
-
-      ! compute derivative in the fractions
-      select case(SMODL%iQPERC)
-       case(iopt_perc_w2sat); dphi_dx = dsfrac(TSTATE%WATR_1, MPARAM%MAXWATR_1, ms)
-       case(iopt_perc_f2sat); dphi_dx = dsfrac(TSTATE%FREE_1, DPARAM%MAXFREE_1, ms)
-      end select ! no need for default since already in block
-
-      ! compute derivatives in the percolation flux
-      df_dpsi   = k*c*phi**(c - 1._wp) ! derivative of flux w.r.t. fraction
-      dqperc_dx = df_dpsi*dphi_dx
-
+      if(comp_dflux)then
       ! populate derivative vector
       do iState=1,nState
        select case(cState(iState)%iSNAME)

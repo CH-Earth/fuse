@@ -415,6 +415,13 @@ if(BUILD_TESTING AND NOT FUSE_MPI)
   add_dependencies(storage_floor_unit fuse_version)
   add_test(NAME storage_floor_unit COMMAND storage_floor_unit)
   set_tests_properties(storage_floor_unit PROPERTIES LABELS process)
+  add_executable(smooth_power_unit src/numrec/nrtype.f90 src/physics/smoothers.f90
+    test/regression/smooth_power_unit.f90)
+  set_target_properties(smooth_power_unit PROPERTIES
+    Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smooth-power-test-modules")
+  add_test(NAME smooth_power_unit COMMAND smooth_power_unit)
+  set_tests_properties(smooth_power_unit PROPERTIES LABELS process)
+
   # Soil constitutive laws at physical state boundaries, without integration.
   file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/constitutive-boundary-test-modules")
   add_executable(constitutive_boundary_unit
@@ -443,7 +450,7 @@ if(BUILD_TESTING AND NOT FUSE_MPI)
     Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/constitutive-boundary-test-modules")
   target_include_directories(constitutive_boundary_unit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
   add_dependencies(constitutive_boundary_unit fuse_version)
-  # Default reproduces specific known defects; strict mode is opt-in until WB3b.2b/2c.
+  # Strict mode still includes original capacity and dry ET checks.
   add_test(NAME constitutive_boundary_unit
     COMMAND "${CMAKE_COMMAND}" "-DEXE=$<TARGET_FILE:constitutive_boundary_unit>"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ConstitutiveBoundaryTest.cmake")
