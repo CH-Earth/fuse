@@ -11,6 +11,7 @@ FUNCTION FUNCTN(NOPT,A)
 ! Wrapper for SCE (used to compute the objective function)
 ! ---------------------------------------------------------------------------------------
 USE nrtype                                            ! variable types, etc.
+use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
 USE sce_callback_context, only: ctx                   ! access FUSE data structures
 USE parameter_transform_module, only: vector_to_physical_space
 USE fuse_evaluate_module, only: fuse_evaluate         ! run model and compute the metric chosen as objective function
@@ -66,7 +67,9 @@ OUTPUT_FLAG = .FALSE.  ! do not produce runs.nc files during calibration
 
 CALL FUSE_evaluate(SCE_PAR, ctx%info, ctx%work, ctx%domain, OUTPUT_FLAG, METRIC_VAL, &
                    ierr, message)
-if (ierr/=0) stop trim(message)
+if (ierr/=0) error stop trim(message)
+if (.not.ieee_is_finite(METRIC_VAL)) error stop 'Undefined calibration objective; cannot continue SCE'
+if (abs(METRIC_VAL) > real(huge(0._MSP),wp)) error stop 'Calibration objective exceeds SCE precision range'
 
 ! save objective function value: SCE is a minimization algorithm
 select case(metric)

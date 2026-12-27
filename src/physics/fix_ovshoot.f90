@@ -80,7 +80,7 @@ contains
 
   ! ---------------------------------------------------------------------------------------
   ! ---------------------------------------------------------------------------------------
-  SUBROUTINE get_bounds(fuseStruct, lower, upper)
+  SUBROUTINE get_bounds(fuseStruct, fracstate_min, lower, upper)
   ! ---------------------------------------------------------------------------------------
   ! Creator:
   ! --------
@@ -91,10 +91,10 @@ contains
   ! --------
   ! Identify lower and upper bounds for the vector of model states
   ! ---------------------------------------------------------------------------------------
-  USE model_numerix                                     ! model numerix
   IMPLICIT NONE
   ! input/output
   type(fuse_work), intent(in)            :: fuseStruct  ! fuse work structure
+  real(wp), intent(in)                  :: fracstate_min
   real(wp), dimension(:), intent(out)    :: lower       ! lower bound for states
   real(wp), dimension(:), intent(out)    :: upper       ! upper bound for states
   ! internal

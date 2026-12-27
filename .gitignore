@@ -75,3 +75,8 @@ work/
 *.la
 *.a
 *.lib
+
+# Separate CMake trees for each configuration
+/out/
+
+/cmake-build*/

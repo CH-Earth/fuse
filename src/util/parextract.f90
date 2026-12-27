@@ -12,7 +12,7 @@ MODULE PAREXTRACT_MODULE
   ! ---------------------------------------------------------------------------------------
   ! ---------------------------------------------------------------------------------------
   ! ---------------------------------------------------------------------------------------
-  PURE FUNCTION PAREXTRACT(PARNAME)
+  PURE FUNCTION PAREXTRACT(PARNAME, physics_mode, solver)
   ! ---------------------------------------------------------------------------------------
   ! Creator:
   ! --------
@@ -24,18 +24,39 @@ MODULE PAREXTRACT_MODULE
   ! --------
   ! Extracts parameter from data structures
   ! ---------------------------------------------------------------------------------------
-  USE model_numerix                                     ! model numerix parameters
+  USE model_numerix                                     ! legacy model numerix parameters
+  use info_types, only: differentiable_solver_config
+  use implicit_solve_module, only: diff_max_iterations
   USE fuse_globaldata, only: NA_VALUE_SP                     ! missing value
   USE multiparam, only: MPARAM, DPARAM, SOBOL_INDX      ! model parameters
   USE multibands, only: Z_FORCING                       ! scalar variables from elevation bands
   IMPLICIT NONE
   ! input
+  character(*), intent(in)               :: physics_mode
+  type(differentiable_solver_config), intent(in) :: solver
   CHARACTER(*), INTENT(IN)               :: PARNAME     ! parameter name
   ! internal
   REAL(WP)                               :: XVAR        ! variable
   ! output
   REAL(WP)                               :: PAREXTRACT  ! FUNCTION name
   ! ---------------------------------------------------------------------------------------
+  ! Keep the historical output inventory. Only report settings that actually
+  ! apply to the differentiable solver; other legacy numerix fields are missing.
+  if (physics_mode == "differentiable") then
+    select case (trim(parname))
+      case ('SOLUTION');    parextract = real(implicit_euler, wp); return
+      case ('TIMSTEP_TYP'); parextract = real(ts_fixed, wp); return
+      case ('ERRITERFUNC'); parextract = solver%err_iter_func; return
+      case ('ERR_ITER_DX'); parextract = solver%err_iter_dx; return
+      case ('FSTATE_MIN');  parextract = solver%fracstate_min; return
+      case ('MAX_TSTEP');   parextract = solver%max_timestep_minutes/(24._wp*60._wp); return
+      case ('NITER_TOTAL'); parextract = real(diff_max_iterations, wp); return
+      case ('INITL_GUESS','JAC_RECOMPT','CK_OVRSHOOT','SMALL_ESTEP','ERRTRUNCABS', &
+            'ERRTRUNCREL','THRESH_FRZE','STEP_SAFETY','RMIN','RMAX','MIN_TSTEP')
+        parextract = NA_VALUE_SP; return
+    end select
+  endif
+
   SELECT CASE (TRIM(PARNAME))
    
    ! model parameters

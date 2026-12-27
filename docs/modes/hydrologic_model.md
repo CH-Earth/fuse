@@ -42,9 +42,9 @@ contains the following files:
   [Henn et al. (2015)](https://doi.org/10.1002/2014WR016736).
 
 - **[Numerical solution methods](numerical_methods.md)**
-  (`fuse_zNumerix.txt`, referenced by `numerics_file`) specifies the
-  numerical methods and solver options used to integrate the model
-  equations. The influence of these numerical methods on model
+  are configured independently of the physics selection. Original physics
+  uses `fuse_zNumerix.txt` (referenced by `model.numerics_file`);
+  differentiable physics uses the TOML `[differentiable_solver]` table. The influence of these numerical methods on model
   behaviour is discussed by
   [Clark and Kavetski (2010)](https://doi.org/10.1029/2009WR008894) and
   [Kavetski and Clark (2010)](https://doi.org/10.1029/2009WR008896).

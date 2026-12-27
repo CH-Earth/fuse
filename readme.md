@@ -16,6 +16,10 @@ FUSE initial implementation (FUSE1) is described in [Clark et al. (WRR, 2008)](h
 - a calibration mode based on the shuffled complex evolution algorithm (Duan et al., WRR, 1992),
 - a snow module described in Henn et al. (WRR, 2015).
 
+## Building FUSE
+
+See [CMake build and regression tests](BUILDING.md) for Linux, macOS and HPC instructions.
+
 ## Manual
 
 Instructions to compile the code provided in this repository and to run FUSE are provided in the [FUSE manual](https://ch-earth-fuse.readthedocs.io/en/develop/).

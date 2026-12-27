@@ -5,7 +5,6 @@ module conserve_clamp_module
   use work_types, only: fuse_work         ! fuse work structure
   USE model_defn                          ! model definition structure
   USE model_defnames
-  USE model_numerix
   
   implicit none
   
@@ -14,7 +13,7 @@ module conserve_clamp_module
   
   contains
 
-  SUBROUTINE conserve_clamp(fuseStruct,DT,ERROR_FLAG)
+  SUBROUTINE conserve_clamp(fuseStruct,DT,FRACSTATE_MIN,ERROR_FLAG)
   ! ---------------------------------------------------------------------------------------
   ! Creator:
   ! --------
@@ -31,6 +30,7 @@ module conserve_clamp_module
   ! input/output
   type(fuse_work) , intent(inout)        :: fuseStruct  ! fuse work structure
   REAL(WP), INTENT(IN)                   :: DT          ! time step
+  real(wp), intent(in)                  :: fracstate_min
   LOGICAL(LGT), INTENT(OUT)              :: ERROR_FLAG  ! .TRUE. if extrapolation error
   ! internal
   REAL(WP)                               :: XMIN        ! very small number
