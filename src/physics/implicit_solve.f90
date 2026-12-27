@@ -15,6 +15,7 @@ module implicit_solve_module
 
  use model_numerix, only: NUM_FUNCS      ! number of function calls
  use model_numerix, only: NUM_JACOBIAN   ! number of times Jacobian is calculated
+ use model_numerix, only: NUMSUB_ACCEPT, NUMSUB_REJECT, NUMSUB_NOCONV, MAXNUM_ITERNS
 
  implicit none
 
@@ -46,6 +47,7 @@ module implicit_solve_module
  ! run the fuse physics
  if (present(J_g)) then
   call mod_derivs_diff(fuseStruct, g_x, J_g)
+  NUM_JACOBIAN = NUM_JACOBIAN + 1
  else
   call mod_derivs_diff(fuseStruct, g_x)
  end if
@@ -185,9 +187,13 @@ module implicit_solve_module
  ! initialize check for best function evaluation
  phi_best = huge(1._wp); have_best=.false. 
 
- ! initialize number of calls
- NUM_FUNCS    = 0  ! number of function calls
- NUM_JACOBIAN = 0  ! number of times Jacobian is calculated
+ ! Reset the solver diagnostics for this cell and forcing interval.
+ NUM_FUNCS     = 0  ! residual/RHS evaluations, including line-search trials
+ NUM_JACOBIAN  = 0  ! flux Jacobian evaluations
+ NUMSUB_ACCEPT = 0  ! full forcing intervals advanced
+ NUMSUB_REJECT = 0  ! no temporal substep rejection in the fixed-step solver
+ NUMSUB_NOCONV = 0  ! interval required the existing non-convergence fallback
+ MAXNUM_ITERNS = 0  ! Newton iterations actually attempted
 
  ! get the flag for printing
  isPrint = .false.; if (present(isVerbose)) isPrint = isVerbose
@@ -232,6 +238,9 @@ module implicit_solve_module
      converged = .true.
      exit ! exit iteration loop
    end if
+
+   ! A residual check alone is not a Newton iteration.
+   MAXNUM_ITERNS = it
 
    ! --- compute residual Jacobian J(x) from flux Jacobian Jg(x) ----
    !call jac_flux(fuseStruct, x_try, g_x, lower, upper, Jg)
@@ -340,6 +349,8 @@ module implicit_solve_module
  ! ----- handle the extremely rare case of non-convergence -----
  if( .not. converged)then
 
+   NUMSUB_NOCONV = 1
+
    ! use explicit Euler if did not find anything
    if( .not. have_best) call dx_dt(fuseStruct, x0, g_best)
 
@@ -352,6 +363,10 @@ module implicit_solve_module
    print*, 'WARNING: '//trim(message)//"failed to converge: use best function evaluation. Clamp = ", isClamped
 
  endif  ! if not converged
+
+ ! The fixed-step solver advances one full interval, even after fallback.
+ ! Acceptance is not a claim of Newton convergence; see NUMSUB_NOCONV.
+ NUMSUB_ACCEPT = 1
 
  ! save final state
  x1 = x_try

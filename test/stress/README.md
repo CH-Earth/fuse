@@ -202,6 +202,14 @@ tolerance is specific to the daily routing oracle, not a general
 water-balance threshold. Native numerical summaries come from parameter
 NetCDF fields mean_nfuncs, mean_njacob, mean_accept, mean_reject,
 mean_noconv and maxnum_iter, not broadcast time-series counters.
+For differentiable lumped runs, mean_accept is one (including intervals
+advanced by fallback), mean_reject is zero (no temporal retries), and
+mean_noconv is the fraction of intervals using the existing non-convergence
+fallback. A positive mean_njacob counts actual analytic Jacobian evaluations;
+maxnum_iter is the number of Newton iterations attempted in the hardest
+interval. An accepted interval is not evidence of Newton convergence.
+Archives produced before the differentiable diagnostic correction retain
+their original counters and must be rerun to obtain valid statistics.
 
 ### Tests and read-only archive audit
 
@@ -237,3 +245,114 @@ and reporting. The legacy CLI and modern indexed interface were checked
 against their Fortran sources. Actual model behavior and the precise
 date conventions must be verified with the real executables on your Mac.
 Do not interpret mock diagnostics as hydrologic results.
+
+## WB3b.2b: three-way hydrological comparison
+
+Use the same supported model structure and sampled parameter vector in
+**legacy FUSE**, **modern FUSE/original physics**, and
+**modern FUSE/differentiable physics**. The original paired anchor experiment
+is still available without the new flag. No Fortran physics equations are
+changed by this extension.
+
+From the repository root, build the WB3b.2b modern executable, then set the
+paths, basins, seed, sample count and the new `three_way_experiment` in
+`manifest.R`. The three-way experiment must have its own name and output
+directory. The pilot uses the first five sets of the SAME saved ensemble
+as the full experiment.
+
+```sh
+Rscript test/stress/test_diagnostics.R
+Rscript test/stress/test_three_way.R
+Rscript test/stress/run.R --three-way --pilot
+Rscript test/stress/analyze.R --three-way
+# If the pilot is satisfactory, resume the same experiment:
+Rscript test/stress/run.R --three-way
+Rscript test/stress/analyze.R --three-way
+```
+
+The default two-basin pilot verifies ten triplets (30 successful model
+runs plus any time-convention probes); the full experiment verifies 2,000
+triplets (6,000 model runs). Successful completed triplets are not rerun
+when extending the pilot. Failed triplets retain all outputs and can be
+retried with the existing retry flag. As with paired mode, the experiment
+signature hashes the binaries, templates, inputs and execution scripts:
+after changing them, use a new experiment name rather than mixing results.
+Previously archived paired experiments remain readable by the paired
+analyzer; resuming an older experiment after a runner change is disallowed.
+
+### Experimental controls
+
+- The common structure is `multiplc_e onestate_1 unlimpow_2 arno_x_vic
+  perc_w2sat sequential intflwnone rout_gamma temp_index no_intrcep`.
+  The modern decision template is checked before replacing only the three
+  soil choices. The legacy file omits its nonexistent interception decision.
+- The 18 sampled parameters include `MAXWATR_2 BASERTE LOGLAMB TISHAPE
+  QB_POWR` for power-law groundwater instead of the parallel-reservoir
+  parameters. Bounds/defaults must agree in both templates. Every member
+  uses the same sampled float-representable parameter vector, seed and
+  precipitation multiplier (one); the written parameters are verified.
+- Both modern members use the same executable. The staged TOML selects
+  original or differentiable explicitly; both the run log and global
+  NetCDF physics attributes are independently verified. The legacy
+  executable uses its original predefined-parameter interface.
+- The same daily forcing, observations, elevation bands, physical interval
+  dates, evaluation period and one-day implicit Euler method are used.
+  The pinned legacy and current modern sources initialize upper/lower
+  storage at 25% of their respective reference scales and SWE/routing
+  queues at zero. Legacy's exported first storage is checked against
+  this initialization; the modern initial boundary is not exported.
+  Internal iteration controls, storage correction, snow physics and
+  routing-tail conventions can differ: this is not a bitwise trajectory
+  equivalence test.
+- State comparisons/plots use the intersection of all three physical
+  boundaries (legacy rows 2..N, modern rows 1..N-1), including for the
+  modern-vs-differentiable comparison. All N interval-rate samples are
+  used for flux comparisons; saturated area is a fraction, not a depth
+  rate. No forcing or flux time series is shifted. Inactive interflow,
+  lower ET and lower overflow are structurally zero for this configuration;
+  entirely missing inactive legacy variables may be represented by zeros.
+  Missing active variables are contract failures.
+- Routing for each member is independently reconstructed using its own
+  generated runoff and native gamma-tail convention, not another
+  member's runoff. Water balances use WB2's per-member timing and a
+  common interior window for comparisons. Only execution/input/parameter/
+  timing/trajectory contracts and routing reconstruction gate the
+  run; differences in valid hydrological trajectories, nonconvergence
+  statistics and genuine balance residuals remain visible diagnostics.
+
+### Results and plots
+
+The experiment retains `manifest.R`, the exact ensemble and its
+provenance, controls, logs, and small summaries for all triplets. Inspect:
+
+| File | Content |
+| --- | --- |
+| `triplet.csv` | Complete/failed triplets; matched parameter and time contracts |
+| `runs.csv` | All three statuses, KGE and its components, NSE, bias, solver statistics, storage/ET bounds, soil balances |
+| `comparisons.csv` | Three comparisons: modern vs legacy, differentiable vs modern, differentiable vs legacy; KGE/runoff differences |
+| `variables.csv` | Matched state/flux RMSE, MAE, signed differences, worst date, integrated flux differences |
+| `routing.csv` | Independent routing reconstruction for each successful member |
+| `water_balance.csv` | All component balances, available and common windows |
+| `rankings.csv` | KGE ranking correlation, top 5% parameter overlap and runoff RMSE quantiles |
+| `variable_summary.csv` | Ensemble RMSE quantiles and worst cases by state/flux and comparison |
+| `water_balance_summary.csv` | Ensemble component water-balance summaries |
+| `diagnostics.pdf` | Ensemble KGE/runoff comparison, runtime and soil balance plots |
+| `trajectories/<basin>_pNNNN.pdf` | Five pages per retained complete triplet: soil/SWE/runoff, daily fluxes/area, differences vs original, worst-runoff-difference event zoom, cumulative fluxes and flow duration |
+
+Complete triplets for at least the first five parameter sets per basin keep the raw daily
+trajectories (`three_way_keep_trajectories`, minimum five). This ensures
+all pilot trajectories can be plotted while keeping the full ensemble
+manageable. Successful later triplets keep all small metrics and output
+parameter vectors but discard bulky time-series NetCDF files unless
+routing fails. Failed triplets retain raw outputs; rerun selected cases
+with a fresh experiment or increase the retention setting before launching
+if more detailed trajectories are needed. The analyzer plots retained
+complete triplets only and reports incomplete runs separately; it does
+not silently equate successful execution with hydrological agreement.
+
+The native/modern snow and routing implementations intentionally differ
+in some details. Use modern original vs legacy to characterize the
+historical-to-modern baseline, and differentiable vs modern original
+to isolate the effect of the differentiable pathway. The comparisons
+are descriptive, not a hard tolerance test of streamflow, rankings or
+conservation; inspect their magnitudes before selecting smoothing widths.

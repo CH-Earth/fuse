@@ -441,8 +441,8 @@ optimizer ASCII output is created (including SCE). For successful
 simulations the script checks exact full/chunk output arrays and a
 flat-elevation weighted SWE and precipitation ledger without changing
 the weights. The chunk comparison retains but excludes only the
-pre-existing undefined `maxnum_iter` statistic (not initialized by
-`init_stats`); all trajectory arrays and other parameter/statistic
+pre-existing undefined original-mode `maxnum_iter` statistic (not initialized
+by `init_stats`; the differentiable run now resets its maximum); all trajectory arrays and other parameter/statistic
 arrays are checked exactly. A short valid snow SCE run is replayed
 with its stored parameter vector. The independent Release saved-array
 comparison against the pre-fix executables includes every saved array
@@ -700,3 +700,38 @@ regression separate.
 This is a sampled soil boundary test, not a proof over all parameters,
 nor a snow, canopy, routing, discrete integration or sensitivity test.
 Those components retain their dedicated process/balance regressions.
+
+### Differentiable solver diagnostics
+
+```bash
+bin/solver_diagnostics_unit
+ctest --test-dir cmake-build-wb1 --output-on-failure -R '^(solver_diagnostics_unit|physics_mode)$'
+```
+
+The native solver unit links the production implicit solver, state conversions,
+bounds, clamp and linear algebra with a test-only manufactured RHS. It tests
+an initially converged residual, a Newton update, backtracking, tiny-step
+convergence, iteration exhaustion/fallback and reset on the next solve.
+The physics-mode regression also checks the native parameter NetCDF summaries
+using real differentiable soil physics.
+
+For the fixed-step differentiable solver, the existing diagnostic fields mean:
+
+| Field in parameter NetCDF | Definition (lumped simulation) |
+|---|---|
+| `mean_nfuncs` | Mean number of RHS evaluations, including line-search and fallback evaluations. |
+| `mean_njacob` | Mean number of flux Jacobian evaluations, including the initial Jacobian. |
+| `maxnum_iter` | Maximum number of Newton iterations actually attempted in any forcing interval; zero for an initially converged residual. Reset for each parameter evaluation. |
+| `mean_accept` | One full forcing interval advanced per completed step, including fallback. |
+| `mean_reject` | Zero: no rejected temporal substeps; rejected line-search trials are not temporal rejections. |
+| `mean_noconv` | Fraction of forcing intervals taking the existing non-convergence fallback. |
+
+Counts use the existing convergence decisions, including the tiny-step exit.
+An accepted interval does not imply Newton convergence. The iteration limit,
+tolerances, residuals, line-search logic, fallback, states and fluxes are
+unchanged. Original-mode instrumentation is unchanged. These definitions use
+the existing native run aggregation (sums over active cell-step calls divided
+by forcing interval count); they are per-interval averages for a lumped basin,
+not per-cell averages for a distributed domain. The legacy time-series solver
+fields still broadcast the most recent global scalars at output-chunk time;
+use the native parameter summaries, not those fields, for stress diagnostics.

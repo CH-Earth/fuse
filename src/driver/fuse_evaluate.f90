@@ -236,6 +236,9 @@ MODULE fuse_evaluate_module
 
   ! initialize summary statistics + timer
   call init_stats(work)
+  ! Reset the differentiable run maximum for each parameter evaluation.
+  ! Leave the original-mode diagnostics unchanged.
+  if (info%config%physics_mode == "differentiable") work%run%stats%MAXNUM_ITERNS = 0
 
   if (isPrint) print *, 'End of initialize_run'
 

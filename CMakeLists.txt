@@ -464,6 +464,30 @@ if(BUILD_TESTING AND NOT FUSE_MPI)
     COMMAND "${CMAKE_COMMAND}" "-DEXE=$<TARGET_FILE:constitutive_boundary_unit>"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ConstitutiveBoundaryTest.cmake")
   set_tests_properties(constitutive_boundary_unit PROPERTIES LABELS process)
+  # Exercise the production implicit solver with a test-only manufactured RHS.
+  # Isolate module files so the RHS double cannot affect the fuse executable.
+  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/solver-diagnostics-test-modules")
+  add_executable(solver_diagnostics_unit
+    src/numrec/nrtype.f90 src/share/multiconst.f90 src/numrec/nr.f90 src/numrec/nrutil.f90
+    src/numrec/ludcmp.f90 src/numrec/lubksb.f90
+    src/share/fuse_globaldata.f90 src/share/model_numerix.f90
+    src/types/model_defn_types.f90 src/share/model_defn_data.f90 src/share/model_defnames.f90
+    src/types/multiparam_types.f90 src/share/multiparam_data.f90
+    src/types/multistate_types.f90 src/share/multistate_data.f90
+    src/types/multiforce_types.f90 src/share/multiforce_data.f90
+    src/types/multi_flux_types.f90 src/types/multibands_types.f90
+    src/types/multiroute_types.f90 src/types/multistats_types.f90
+    src/types/work_types.f90 src/types/info_types.f90
+    src/util/xtry_2_str.f90 src/util/str_2_xtry.f90
+    src/physics/fix_ovshoot.f90 src/physics/conserve_clamp.f90
+    test/regression/solver_diagnostics_rhs.f90 src/physics/implicit_solve.f90
+    test/regression/solver_diagnostics_unit.f90)
+  set_target_properties(solver_diagnostics_unit PROPERTIES
+    Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/solver-diagnostics-test-modules")
+  target_include_directories(solver_diagnostics_unit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+  add_dependencies(solver_diagnostics_unit fuse_version)
+  add_test(NAME solver_diagnostics_unit COMMAND solver_diagnostics_unit)
+  set_tests_properties(solver_diagnostics_unit PROPERTIES LABELS process)
   find_program(RSCRIPT Rscript)
   if(RSCRIPT)
     function(fuse_test name script label)
@@ -478,6 +502,9 @@ if(BUILD_TESTING AND NOT FUSE_MPI)
     add_test(NAME water_balance_unit
       COMMAND "${RSCRIPT}" "${CMAKE_CURRENT_SOURCE_DIR}/test/stress/test_diagnostics.R")
     set_tests_properties(water_balance_unit PROPERTIES LABELS process)
+    add_test(NAME stress_three_way_unit
+      COMMAND "${RSCRIPT}" "${CMAKE_CURRENT_SOURCE_DIR}/test/stress/test_three_way.R")
+    set_tests_properties(stress_three_way_unit PROPERTIES LABELS process)
     foreach(script physics_mode precipitation_phase precipitation_transfer time_windows objective_metrics routing_reset routing_cells snow_band_areas output_timing water_balance storage_floor)
       if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test/regression/${script}.R")
         fuse_test(${script} ${script} process)

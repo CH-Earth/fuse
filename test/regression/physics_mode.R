@@ -117,6 +117,32 @@ try_test("differentiable_rain_transfer", {
             pulse$vals$q_instnt[21]>0)
   record("differentiable_rain_transfer","PASS","45 mm rainfall delivered to effective precipitation, soil and runoff")
 })
+# Native run summaries must reflect the differentiable fixed-step solver.
+# The time-series solver fields broadcast globals at output time; do not
+# interpret those fields as independent per-interval counters.
+try_test("differentiable_solver_statistics", {
+  counters <- c("mean_nfuncs","mean_njacob","mean_accept","mean_reject",
+                "mean_noconv","maxnum_iter")
+  for (z in list(d,r,pulse)) {
+    stopifnot(!is.null(z))
+    stats <- with_nc(z$params,function(nc) {
+      setNames(vapply(counters,function(k) getvar(nc,k),numeric(1)),counters)
+    })
+    n <- length(z$vals$time)
+    warnings <- sum(grepl("implicit_solve/failed to converge:",
+                          lines(path(dirname(z$params),"log")),fixed=TRUE))
+    stopifnot(all(is.finite(stats)),stats[["mean_accept"]]==1,
+              stats[["mean_reject"]]==0,stats[["mean_njacob"]]>=1,
+              stats[["mean_nfuncs"]]>=stats[["mean_njacob"]],
+              stats[["maxnum_iter"]]>=1,stats[["maxnum_iter"]]<=100,
+              stats[["maxnum_iter"]]==floor(stats[["maxnum_iter"]]),
+              stats[["mean_njacob"]]<=1+stats[["maxnum_iter"]],
+              stats[["mean_noconv"]]>=0,stats[["mean_noconv"]]<=1,
+              abs(stats[["mean_noconv"]]-warnings/n)<=1e-7)
+  }
+  record("differentiable_solver_statistics","PASS",
+         "native NetCDF counts, one interval advanced, fallback count agrees with log")
+})
 # Exercise omitted and explicit mode with trailing harmless numerics comments;
 # comments in TOML do not change the selected value either.
 c0 <- try_test("comments_only",run("comments_only",p,numerix_extra=c("","! trailing comment","   ")))
