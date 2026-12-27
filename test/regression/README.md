@@ -402,3 +402,27 @@ custom constraints for long mean delays in both modern physics modes:
 Normal physics, whole/chunk output and the independent R oracle are checked.
 The standard constraints, strict paired comparator and historical
 references are unchanged. There are no additional CTest targets.
+
+### Task 2.9 — SCE callback context lifetime
+
+`sce_context_unit` exercises the actual `sce_driver` and
+`sce_callback_context` modules with a synchronous test-only SCEUA double.
+It checks pointer identity and mutation of the live data structures,
+A/B/A rebinding with different transformation-code lengths, a caller
+without TARGET (matching the CLI driver), owned copies of transformation
+codes, evaluation-counter reset, and normal-return cleanup of pointers,
+codes and the ASCII file unit. The test double matches the types passed
+by the modern driver; it does not change the SCE algorithm or replace
+the real optimizer in the application. The existing R `physics_mode`,
+`objective_metrics`, `routing_reset` and `routing_cells` tests exercise
+the real SCEUA/FUNCTN path and fresh parameter-vector replays.
+
+The Fortran TARGET lifetime rule is a source-level requirement; an
+unfixed build can pass the runtime test, even with bounds checking.
+A separate diagnostic-only compile check can enforce the relationship
+by compiling the driver against a test copy of the context setter with
+POINTER, INTENT(IN) dummies (the production setter remains unchanged).
+This rejects non-TARGET actual arguments and accepts the corrected
+driver. It is not evidence of a runtime crash in the original build.
+The test does not establish concurrent calibration or general FUSE
+reentrancy, optimizer convergence, or MPI correctness.

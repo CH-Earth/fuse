@@ -372,6 +372,30 @@ if(BUILD_TESTING AND NOT FUSE_MPI)
   add_dependencies(routing_reset_unit fuse_version)
   add_test(NAME routing_reset_unit COMMAND routing_reset_unit)
   set_tests_properties(routing_reset_unit PROPERTIES LABELS process)
+  # Production SCE driver/context with a synchronous test-only optimizer.
+  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sce-context-test-modules")
+  add_executable(sce_context_unit
+    src/numrec/nrtype.f90
+    external/mizuRoute/route/build/src/public_var.f90
+    external/mizuRoute/route/build/src/datetime_data.f90
+    external/mizuRoute/route/build/src/dataTypes.f90
+    src/types/multiparam_types.f90 src/types/info_types.f90
+    src/types/model_defn_types.f90 src/types/multiforce_types.f90
+    src/types/multibands_types.f90 src/types/multistate_types.f90
+    src/types/multi_flux_types.f90 src/types/multiroute_types.f90
+    src/types/multistats_types.f90 src/types/mizuRoute_types.f90
+    src/types/domain_types.f90 src/types/work_types.f90
+    src/share/fuse_globaldata.f90 src/share/model_defn_data.f90
+    src/share/multiparam_data.f90 src/util/getpar_str.f90
+    src/util/parameter_transform.f90
+    src/driver/sce_callback_context.f90 src/driver/sce_driver.f90
+    test/regression/sce_context_unit.f90)
+  set_target_properties(sce_context_unit PROPERTIES
+    Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sce-context-test-modules")
+  target_include_directories(sce_context_unit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+  add_dependencies(sce_context_unit fuse_version)
+  add_test(NAME sce_context_unit COMMAND sce_context_unit)
+  set_tests_properties(sce_context_unit PROPERTIES LABELS process)
   find_program(RSCRIPT Rscript)
   if(RSCRIPT)
     function(fuse_test name script label)

@@ -21,9 +21,9 @@ contains
   USE model_defn, only: FNAME_TEMPRY, FNAME_ASCII
   implicit none
   ! input/output
-  type(fuse_info)       , intent(inout)  :: info     ! info structures (runtime settings etc.)
-  type(fuse_work)       , intent(inout)  :: work     ! work structures that depend on npar/nState
-  type(domain_data)     , intent(inout)  :: domain   ! the fuse domain structure that stores data arrays
+  type(fuse_info)       , target, intent(inout)  :: info     ! info structures (runtime settings etc.)
+  type(fuse_work)       , target, intent(inout)  :: work     ! work structures that depend on npar/nState
+  type(domain_data)     , target, intent(inout)  :: domain   ! the fuse domain structure that stores data arrays
   real(wp)              , intent(in)     :: APAR(:)  ! model parameter set
   real(wp)              , intent(in)     :: BL(:)    ! vector of lower parameter bounds
   real(wp)              , intent(in)     :: BU(:)    ! vector of upper parameter bounds
@@ -77,7 +77,8 @@ contains
   end if
 
   ! pass the FUSE structures to the context setter
-  ! NOTE: in sce_context_set, info/work/domain have the target attribute so can point to them
+  ! Both caller dummies and setter dummies need TARGET so context pointers
+  ! remain valid after the setter returns, until clear_sce_context below.
   call set_sce_context(info, work, domain, TRANSFORM_CODES)
 
   ! open up ASCII output file

@@ -1,6 +1,6 @@
 # Differentiable FUSE v2 — Stage 2: forward-model correctness
 
-**26 December 2026 · Task 2.8c review checkpoint**
+**26 December 2026 · Task 2.9 validation checkpoint**
 
 Status: Stage 1 and Tasks 2.1–2.4a and 2.6 are complete. Task 2.6 was
 committed and pushed by the repository owner to the fork at
@@ -15,9 +15,13 @@ remains untouched. Task 2.8b Linux and owner-reported macOS validation
 passed (12/12 registered CTest tests on each platform), and the owner
 reports committing and pushing it to the fork. Task 2.8c restores the
 historical FUSE retained-length bound; existing routing equations and
-probability thresholds remain unchanged. Linux verification is recorded
-below; Task 2.8c macOS validation is pending. No commit or push has been
-performed by the assistant.
+probability thresholds remain unchanged. Task 2.8c passed Linux and
+owner-reported macOS verification, and the owner reports committing and
+pushing it to the fork. Task 2.9 corrects the modern SCE callback
+target lifetime without changing the algorithm or any scientific
+calculation. Linux and owner-reported macOS verification passed
+(13/13 registered CTest tests on each platform). Task 2.9 is ready for
+the owner to commit. No commit or push has been performed by the assistant.
 This note distinguishes the user's Stage 2 task numbering from the roadmap
 in design revision 0.2 (where this work is part of Stage 1, forward correctness).
 
@@ -57,8 +61,8 @@ in design revision 0.2 (where this work is part of Stage 1, forward correctness)
 | 2.7 | **Intentionally skipped (owner decision):** Minimum storage and water balance; state initialization, `runtime/fuse_solve.f90`, `physics_orig/fix_states.f90`, `solver_orig/limit_xtry.f90`. | Dry-down, sustained drainage, isolate projections/limiters/round-off with ledger. Do not remove numerical floors or introduce new state solution method without separate decision. |
 | 2.8a | **Implemented; Linux and macOS verification passed:** F04 (evaluation lifecycle subset), reset hillslope-routing queue between independent evaluations in `prelim/qtimedelay.f90`. | Same parameter repetition and A/B/A with a nonempty queue; fresh SCE replay scores for both physics modes, full/chunked runs, gamma/bypass; exact unaffected trajectories, unchanged equations. |
 | 2.8b | **Implemented; Linux and macOS verification passed:** F04 spatial queue isolation in modern original and differentiable physics. | Per-cell direct convolution and exact independent-cell parity; reordered/masked HRUs and grids; chunk and repeated-calibration parity; unchanged gamma/bypass equations. |
-| 2.8c | **Implemented; Linux verification passed:** F17 routing horizon guard; restore historical retained-length cap and clean initialization-error forwarding. | One-bin and final-bin cases, horizon exhaustion, existing minimum-mass rejection, full impulse and queue-inclusive depth balance, both physics modes and chunk parity. Unchanged thresholds, gamma normalization and routing equations. |
-| 2.9 (proposed) | F14 SCE callback target lifetime. | Optimized/debug portability, sequential evaluations and cleanup. |
+| 2.8c | **Implemented; Linux and macOS verification passed:** F17 routing horizon guard; restore historical retained-length cap and clean initialization-error forwarding. | One-bin and final-bin cases, horizon exhaustion, existing minimum-mass rejection, full impulse and queue-inclusive depth balance, both physics modes and chunk parity. Unchanged thresholds, gamma normalization and routing equations. |
+| 2.9 | **Implemented; Linux and macOS verification passed:** F14 SCE callback target lifetime; add TARGET to three modern SCE driver dummies. | Sequential A/B/A context identity, mutation and cleanup; non-TARGET caller; 254 checks Release/Debug; diagnostic compile contract; unchanged actual optimizer scores, vectors, ASCII logs, and model trajectories. |
 | 2.10 (proposed) | F22 consistent differentiable snow band-area input validation. | Reject invalid differentiable inputs early; keep original-mode tolerance unless explicitly approved. |
 | 2.11 (proposed) | Stage 2 closeout and reference capture. | Review unresolved findings and scope; preserve historical reference data. |
 | Further audit checkpoints before certifying forward foundation | F03 original canopy carry, F04 per-cell delay isolation, F14 SCE target lifetime, F22 band-area tolerance; F05/F06/F12/F13 accepted-step, ARNO and clamp issues. | Canopy pulse/dry PET, multi-cell reversed-order/masked runs, repeated in-process evaluation, band-area tests. The conservative two-store solve and endpoint law are separate scientific/numerical design stages under revision 0.2; do not conflate selection with solver correctness. |
@@ -1111,6 +1115,7 @@ reference is replaced or promoted.
 | Newly accepted 150-day driver cases | Both modes; exact generated runoff and physical arrays; exact full/chunk parity; maximum independent gamma convolution discrepancy 3.0e-9 mm/day |
 | Below-99% driver rejection | 2/2 clean nonzero exits, expected existing diagnostic |
 | CTest Release (existing 12 registered tests) | 12/12 pass, 0 failures |
+| macOS CTest (owner-reported, 26 December 2026) | All registered tests passed (12-test suite) |
 | Existing network output_network_chunks.R | 4/4 pass; exact saved output/parameter arrays vs verified 2.8b |
 | Fresh base and final strict full paired regression vs 2.8b | Each 102 PASS, 1 unchanged historical legacy phase XFAIL, 0 FAIL, 0 DIFF |
 | Independent strict saved-array gate | 103/103 daily RDS and all raw parameter/statistic arrays exact across the native 2.8b reference, fresh base and final candidate |
@@ -1127,6 +1132,15 @@ baseline's malformed error output is represented by its diagnostic prefix,
 exit status, byte counts and raw log hash, rather than distributing the
 uninitialized bytes.
 
+### Additional macOS validation (26 December 2026; repository-owner reported)
+
+After applying Task 2.8c on macOS, the owner reported that all tests
+passed. The existing CTest suite has 12 registered tests; individual
+test logs and timings were not supplied for this run. The strict
+paired numerical and Debug checks above remain the Linux evidence,
+not a separate macOS comparison. With this cross-platform validation,
+Task 2.8c is ready for the owner to commit.
+
 ### Limits and next steps
 
 - No general parameter-validation refactor, new warning/output schema,
@@ -1140,7 +1154,142 @@ uninitialized bytes.
   multirank reduction, large-domain memory/performance or network state
   initialization (F16). Task 2.9 and the deliberately skipped solver and
   storage defects remain unchanged.
-- Task 2.8c macOS validation is pending. Apply the incremental patch on
-  the owner's already committed 2.8b fork branch, review the separate
-  plan update against the local version and build/run the 12 CTest tests.
-  No commit or push is performed by the assistant.
+- Task 2.8c macOS validation is complete (owner-reported all tests passed).
+  The owner should review and stage the plan update with the six patch
+  files and commit on the fork branch. No commit or push is performed
+  by the assistant.
+
+
+## Task 2.9 — SCE callback target lifetime (26 December 2026)
+
+### Scope and provenance
+
+The owner reports Task 2.8c committed and pushed to the fork after all
+macOS tests passed. A read-only ls-remote attempt again failed HTTPS
+certificate-chain verification; TLS verification was not disabled.
+The actual owner commit hash is not available. Reconstructed the
+verified 2.8c source from the last retrieved fork commit
+`61c315ae670bfde30a9c67d69e62db94a2b7efd1` and the incremental
+2.8a, 2.8b and 2.8c patches (hashes in the verification archive).
+All 11 changed files including the current saved plan were compared
+byte-for-byte with the verified local 2.8c tree. The pinned mizuRoute
+and toml-f submodules and historical FUSE
+`3df37245c30a9ec7227d92b7ff33242ab937f862` remain unchanged.
+A fresh Release executable was built from this base before source
+changes. No commit or push was performed.
+
+The owner approved the narrow F14 correction, preserving the original
+SCE algorithm and the existing FUSE scientific behavior. The historical
+driver uses shared modules, not this newer pointer context.
+
+### Source audit and correction
+
+`src/driver/sce_callback_context.f90:22–35` saves pointers to its
+scalar TARGET dummies info/work/domain and makes an owned copy of the
+transformation-code vector. Before the correction,
+`src/driver/sce_driver.f90:24–26` passed non-TARGET dummies to this
+setter. After the setter returned, their saved pointer association
+status was undefined under Fortran argument-association rules, even
+if a particular compiler retained the addresses.
+`FUNCTN` dereferences those pointers during synchronous SCEUA calls.
+
+Add TARGET to just the three scalar driver dummies (and correct the
+comment). While sce_driver is active, they are valid targets for the
+setter; clear_sce_context nullifies all three pointers and deallocates
+the code array before the driver returns. Thus the top-level main
+program's non-TARGET actual arguments need no change. No new copies
+of FUSE data structures, changes to the setter, optimizer algorithm,
+seed, transformations, precision, objectives, NetCDF conventions,
+or model equations. Normal-return cleanup remains unchanged; STOP/
+ERROR STOP paths terminate the process rather than returning an error
+to a reusable calling session.
+
+### Reproduction and targeted tests
+
+The new standalone CTest sce_context_unit compiles the production
+sce_driver and sce_callback_context, the real parameter transformation
+and FUSE data types. A test-only synchronous SCEUA double invokes the
+test callback; it is not linked into fuse.exe and is not a test of
+the actual search algorithm. The actual FUNCTN/SCEUA path is exercised
+by the existing R integration scripts.
+
+The test checks active pointer identity, mutation visibility of all
+three data structures, allocated routing-array access, A/B/A sessions
+with distinct objects and transform-code lengths, isolation from prior
+targets, a non-TARGET caller matching the CLI declaration, independent
+copy of transform codes, parameter count and settings passed to SCE,
+evaluation counter reset, deallocation, nullification, and closure of
+the SCE ASCII unit. It uses 13 test-double callback invocations in
+four sessions. In GNU Fortran, both the pre-fix Release and Debug
+test pass all 254 assertions: this is a standards violation with no
+observed runtime failure on this compiler, not a reproduced crash.
+An ASSOCIATED test by itself cannot prove that an earlier undefined
+association was legal.
+
+A diagnostic-only compile check uses a separate copy of the setter
+interface with POINTER, INTENT(IN) dummies, requiring valid TARGET
+or POINTER actual arguments. With unmodified sce_driver, the compiler
+rejects info/work/domain at the setter call; with the corrected driver,
+it compiles successfully. This check demonstrates the missing
+argument contract; it is not a modification to the production setter
+and is not presented as a runtime failure of the original binary.
+
+### Linux verification
+
+GNU Fortran 14.2.0, CMake 3.31.6 and R 4.5.0, serial Release and a
+standalone Debug context target with bounds/runtime checks and
+invalid/zero/overflow traps. Same pinned reference and toolchain.
+
+| Gate | Result |
+|---|---|
+| Baseline targeted Release and Debug | Each 254 PASS; no runtime failure reproduced |
+| Diagnostic-only compile contract (baseline / candidate) | Exit 1, rejects all three dummies / exit 0 |
+| Corrected sce_context_unit Release and Debug | Each 254 PASS, 0 FAIL |
+| CTest Release (new sce_context_unit plus previous 12 tests) | 13/13 passed, 0 failures, 64.19 s |
+| macOS CTest (owner-reported, 26 December 2026) | 13/13 passed, 0 failures |
+| Actual SCE-related focused R suites | physics_mode 31, objective_metrics 64, routing_reset 8, routing_cells 206; 309 checks passed |
+| Fresh baseline strict full paired against 2.8c; candidate against fresh baseline | Each 102 PASS, 1 unchanged historical legacy phase XFAIL, 0 FAIL, 0 DIFF |
+| Independent full paired numerical identity | 103/103 daily RDS and all raw parameter/statistic arrays exact across prior 2.8c, fresh base and candidate |
+| Independent focused integration array comparison | 309 NetCDF output/parameter files, 20,609 raw arrays exactly equal between fresh base and candidate |
+| Actual SCE fits | All 10 successful fits (37 callbacks) have exact parameter/statistic arrays and byte-identical optimizer ASCII files, including both physics modes, routing bypass/gamma, full/chunk and fresh vector replay |
+| Existing network output_network_chunks.R | 4/4 pass, exact saved output/parameter arrays vs verified 2.8c |
+| Patch verification | Clean reconstructed 2.8c checkout; apply --check, apply, diff --check; all four patch files byte-identical to tested source |
+
+No unexpected numerical differences were found. The original and
+differentiable-mode trajectories and calibration scores are unchanged
+in the tested cases. Historical regression references are untouched.
+The code/test/README patch is separate from this plan to avoid
+conflicts with the owner's document edits.
+
+### Additional macOS validation (26 December 2026; repository-owner reported)
+
+After applying Task 2.9 on macOS, the owner reported that all 13
+registered CTest tests passed. Individual test logs and timings were
+not supplied. The independent strict numerical comparisons, diagnostic
+compile contract, and Debug checks above remain the Linux evidence,
+not a separate macOS comparison. Task 2.9 is ready for the owner to
+commit and push to the fork. No source changes were made after validation.
+
+### Limits and remaining decisions
+
+- The unit test exercises synchronous context lifetimes, not general
+  in-process reinitialization of the entire hydrology model. Thread
+  safety, reentrant/concurrent calibration, MPI behavior, gradient
+  interfaces, and recovery from process-terminating errors remain
+  outside F14. No changes to globals, RNG state or optimizer convergence.
+- The existing real optimizer integration tests are short (one or
+  four callbacks). A separate source-audit concern is the implicit
+  SCEUA interface: the modern config PCENTO is WP while the fixed-format
+  optimizer's implicitly typed PCENTO is default real/MSP, and
+  the legacy explicit array extents IPARM=100 exceed the driver's
+  usual NOPT-sized actual arrays. These are pre-existing interface
+  conformance concerns, not caused by TARGET; the test double deliberately
+  matches the modern caller types. No validation of long-run stopping
+  criteria or correction of these interfaces is claimed here.
+  Review the modern wrapper's argument contract separately before
+  certifying longer calibrations; do not change the legacy search
+  algorithm or its stopping criteria as part of 2.9.
+- macOS validation is complete (owner-reported 13/13 tests passed).
+  Review and stage this plan update with the four Task 2.9 patch files
+  before the owner commits and pushes to the fork. Next scheduled review:
+  Task 2.10 (F22, differentiable snow band-area validation).
