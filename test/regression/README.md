@@ -489,3 +489,22 @@ Retain the existing reference directories and use `run.R --reference`
 for same-platform regression comparisons. Older no-snow band values
 were undefined and are not physical evidence; use the direct SWE test
 to verify zero storage in no-snow configurations.
+
+
+## WB2: water balance diagnostics
+
+`water_balance_unit` exercises manufactured snow/soil/routing ledgers,
+mixed output conventions, variable interval durations, independent gamma
+convolution and deliberate mass defects. `water_balance` runs the real
+modern executable on the bundled original/differentiable snow and
+no-snow fixtures. It verifies output metadata and bookkeeping identities
+without requiring every real soil residual to be zero.
+
+```bash
+ctest --test-dir cmake-build-wb1 -R '^water_balance(_unit)?$' --output-on-failure
+```
+
+The shared implementation and paired Century stress experiment are
+documented in `test/stress/README.md`. This stage changes no Fortran or
+solver physics. Any real conservation errors found by WB2 are candidates
+for subsequent independent WB3 patches.
