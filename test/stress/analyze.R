@@ -3,6 +3,16 @@
 script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])
 script_dir <- dirname(normalizePath(script))
 source(file.path(script_dir, "manifest.R"))
+args <- commandArgs(TRUE)
+if(length(args) && !identical(args,"--three-way")) stop("Use --three-way or no arguments")
+if("--three-way" %in% args) {
+  source(file.path(script_dir,"stress_helpers.R"))
+  source(file.path(script_dir,"diagnostics.R"))
+  source(file.path(script_dir,"three_way_helpers.R"))
+  source(file.path(script_dir,"three_way_plots.R"))
+  analyze_three_way(normalizePath(file.path(century_dir,"stress",three_way_experiment)))
+  quit(status=0)
+}
 folder <- normalizePath(file.path(century_dir, "stress", experiment))
 pairs <- read.csv(file.path(folder, "pair.csv"))
 runs <- read.csv(file.path(folder, "runs.csv"))

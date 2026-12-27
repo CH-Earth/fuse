@@ -235,8 +235,23 @@ set_key <- function(lines, key, value) {
   lines
 }
 
+# Labels distinguish the two physics paths of the same modern binary.
+output_convention <- function(implementation) {
+  require_that(implementation %in% c("modern","legacy","differentiable"), "Unknown implementation")
+  if (implementation == "legacy") "legacy" else "modern"
+}
+selected_physics <- function(implementation) {
+  if (implementation == "differentiable") "differentiable" else "original"
+}
+verify_physics <- function(file, mode) {
+  nc <- ncdf4::nc_open(file)
+  on.exit(ncdf4::nc_close(nc))
+  attr <- ncdf4::ncatt_get(nc, 0, "physics_mode")
+  require_that(attr$hasatt && identical(attr$value, mode), paste("Wrong NetCDF physics mode:", file))
+}
+
 write_controls <- function(work, implementation, basin, theta, input, config, offset) {
-  modern <- implementation == "modern"
+  modern <- output_convention(implementation) == "modern"
   template <- file.path(config$template_root, if (modern) "fuse_v2" else "fuse_v1")
   # Both indexed/predefined runs use a parameter file. Constraints are static.
   require_that(file.copy(file.path(template, "fuse_zConstraints_snow.txt"),
@@ -246,6 +261,11 @@ write_controls <- function(work, implementation, basin, theta, input, config, of
   # Same model structure and solver method in both implementations.
   decisions <- read_lines(file.path(config$template_root, "fuse_v2", "fuse_zDecisions_2.txt"))
   require_that(identical(substr(decisions[2:11], 1, 10), anchor), "Anchor decisions changed")
+  if (!is.null(config$decisions)) {
+    require_that(length(config$decisions) == 10L && all(nchar(config$decisions) == 10L),
+                 "Invalid common model decisions")
+    decisions[2:11] <- paste0(config$decisions, substring(decisions[2:11], 11))
+  }
   if (!modern) decisions <- decisions[-11]   # legacy lacks the interception decision
   writeLines(decisions, file.path(work, "fuse_zDecisions_2.txt"))
   numerics <- read_lines(file.path(config$template_root, "fuse_v2", "fuse_zNumerix.txt"))
@@ -262,6 +282,9 @@ write_controls <- function(work, implementation, basin, theta, input, config, of
               "date_end_sim", "date_start_eval", "date_end_eval", "numtim_sub_str")
     values <- c("./", paste0(input, "/"), "./", dates, "-9999")
     for (i in seq_along(keys)) lines <- set_key(lines, keys[i], values[i])
+    lines <- set_key(lines, "physics_mode", selected_physics(implementation))
+    if (implementation == "differentiable")
+      lines <- lines[!grepl("^numerics_file[[:space:]]*=", lines)]
     i <- grep("^variables[[:space:]]*=", lines)
     require_that(length(i) == 1L, "Cannot locate output variables")
     j <- min(which(trimws(lines) == "]" & seq_along(lines) > i))
@@ -295,7 +318,8 @@ write_controls <- function(work, implementation, basin, theta, input, config, of
 
 # ---- Native executions and contract checks ---------------------------------
 
-read_output <- function(file, implementation, expected, weights, elevation) {
+read_output <- function(file, implementation, expected, weights, elevation,
+                        inactive_legacy = "qintf_1") {
   nc <- ncdf4::nc_open(file)
   on.exit(ncdf4::nc_close(nc))
   time <- read_time(nc)
@@ -308,15 +332,15 @@ read_output <- function(file, implementation, expected, weights, elevation) {
   # Solver fields in time-series outputs broadcast scalars; use native summaries instead.
   for (name in c("ppt", "temp", "pet", "q_obs", state_fields, flux_fields)) {
     var <- if (name == "q_obs" && !is_nc_var(nc, name)) "obsq" else name
-    # The fixed legacy anchor has no interflow. Some historical writers
-    # omit this inactive flux. Do not generalize the zero to another structure.
-    if (implementation=="legacy" && name=="qintf_1" && !is_nc_var(nc,var)) {
+    # Only fluxes known to be structurally zero may be absent in legacy.
+    # Missing active fluxes and partially missing series remain contract errors.
+    if (implementation=="legacy" && name %in% inactive_legacy && !is_nc_var(nc,var)) {
       result[[name]] <- rep(0,length(time))
       next
     }
     require_that(is_nc_var(nc, var), paste("Missing output", name))
     result[[name]] <- nc_read(nc, var)
-    if(implementation=="legacy" && name=="qintf_1" && all(is.na(result[[name]])))
+    if(implementation=="legacy" && name %in% inactive_legacy && all(is.na(result[[name]])))
       result[[name]] <- rep(0,length(time))
     require_that(length(result[[name]]) == length(time), paste("Wrong output length", name))
   }
@@ -361,7 +385,7 @@ run_member <- function(work, implementation, basin, id, theta, staged, config, o
   elapsed <- NA_real_
   tryCatch({
     ctl <- write_controls(work, implementation, basin, theta, staged$directory, config, offset)
-    modern <- implementation == "modern"
+    modern <- output_convention(implementation) == "modern"
     exe <- if (modern) config$modern_exe else config$legacy_exe
     if (!modern) {
       # Legacy run_pre reads row 1 from each file in its filename list.
@@ -381,7 +405,8 @@ run_member <- function(work, implementation, basin, id, theta, staged, config, o
     log <- read_lines("run.log")
     require_that(status == 0 && any(trimws(log) == "Done"),
                  paste("Incomplete executable run; exit", status), "RUN_FAILED")
-    if (modern) require_that(any(trimws(log) == "Physics mode = original"), "Expected original physics")
+    if (modern) require_that(any(trimws(log) == paste("Physics mode =", selected_physics(implementation))),
+                             paste("Expected", selected_physics(implementation), "physics"))
 
     # Check the actual written binary parameters at their storage precision.
     parameter_output <- one_file(".", "para_(pre_out|idx)[.]nc$")
@@ -406,8 +431,23 @@ run_member <- function(work, implementation, basin, id, theta, staged, config, o
       require_that(all(abs(numbers[match(names(theta), labels)] - theta) <=
                          1e-13 * pmax(1, abs(theta))), "Legacy printed parameters differ")
     }
-    daily <- read_output(one_file(".", "runs_(pre|idx)[.]nc$"), implementation,
-                         staged$forcing, staged$weights, staged$elevation)
+    series_output <- one_file(".", "runs_(pre|idx)[.]nc$")
+    if (modern && !is.null(config$decisions)) {
+      # Three-way mode requires independent mode provenance in both files.
+      verify_physics(parameter_output, selected_physics(implementation))
+      verify_physics(series_output, selected_physics(implementation))
+    }
+    inactive <- if (is.null(config$inactive_legacy)) "qintf_1" else config$inactive_legacy
+    daily <- read_output(series_output, output_convention(implementation),
+                         staged$forcing, staged$weights, staged$elevation, inactive)
+    if (!is.null(config$decisions) && !modern) {
+      # The pinned legacy and modern source initialize soil at 25% of
+      # reference storage and snow at zero. Only legacy exports t=0.
+      expected_initial <- .25 * theta[c("MAXWATR_1","MAXWATR_2")]
+      initial <- c(daily$watr_1[1], daily$watr_2[1])
+      require_that(all(abs(initial-expected_initial) <= 2e-7*pmax(1,abs(expected_initial))) &&
+                     abs(daily$swe_tot[1]) <= 1e-7, "Unexpected legacy initial storage")
+    }
     eval <- daily$time %in% config$eval_time
     count <- read_log_count(log, "Number of time steps in evaluation period (EP)")
     valid_count <- read_log_count(log, "Number of time steps with observed streamflow in EP")
@@ -427,7 +467,7 @@ run_member <- function(work, implementation, basin, id, theta, staged, config, o
 # Preflight date conventions. No output is trimmed or shifted to force agreement.
 align_control <- function(folder, implementation, basin, theta, staged, config) {
   candidates <- list(inclusive = c(0, 0), half_open = c(0, 1), historical_midpoint = c(1, 1))
-  order <- if (implementation == "modern") c(1, 2, 3) else c(3, 2, 1)
+  order <- if (output_convention(implementation) == "modern") c(1, 2, 3) else c(3, 2, 1)
   for (name in names(candidates)[order]) {
     offset <- candidates[[name]]
     work <- file.path(folder, implementation, name)

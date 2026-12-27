@@ -12,10 +12,23 @@ source(file.path(script_dir, "diagnostics.R"))
 
 args <- commandArgs(trailingOnly = TRUE)
 if ("--help" %in% args) {
-  cat("Edit manifest.R, then run Rscript test/stress/run.R [--pilot]\n")
+  cat("Edit manifest.R, then run Rscript test/stress/run.R [--pilot] [--three-way]\n")
   quit(status = 0)
 }
-require_that(all(args %in% "--pilot"), "Unknown argument. Use --pilot or edit manifest.R.")
+require_that(all(args %in% c("--pilot","--three-way")), "Unknown argument. Use --pilot or --three-way.")
+three_way <- "--three-way" %in% args
+if (three_way) {
+  source(file.path(script_dir,"three_way_helpers.R"))
+  experiment <- three_way_experiment
+  keep_trajectories <- max(5L,three_way_keep_trajectories)
+  # These field lists are scoped to this R process, not the paired manifest.
+  active_parameters <- three_parameters
+  state_fields <- three_states
+  flux_fields <- three_fluxes
+  output_fields <- c("ppt","temp","pet","q_obs",state_fields,flux_fields,solver_fields,
+                     "swe_z","swe_tot","snwacml_z","snwmelt_z")
+}
+implementations <- if(three_way) three_members else c("modern","legacy")
 require_that(requireNamespace("ncdf4", quietly = TRUE), "Install the R package ncdf4")
 Sys.setenv(OMP_NUM_THREADS = "1")
 
@@ -56,6 +69,10 @@ config <- list(template_root = template_root, modern_exe = modern_exe, legacy_ex
                parameter_file = parameter_file, start_date = start_date, last_date = last_date,
                eval_start = eval_start, eval_last = eval_last, eval_time = eval_time,
                keep_trajectories = keep_trajectories, timeout_seconds = timeout_seconds)
+if(three_way) {
+  config$decisions <- three_decisions
+  config$inactive_legacy <- three_inactive
+}
 inputs <- setNames(lapply(case_names, function(b) prepared_files(century_dir, b)), case_names)
 all_inputs <- unlist(inputs, use.names = FALSE)
 require_that(all(file.exists(all_inputs)), paste("Missing prepared input files:",
@@ -70,6 +87,11 @@ signature <- list(case_names = case_names, seed = seed, ensemble = ensemble, dat
                   revisions = list(modern = git_info(fuse_dir), legacy = git_info(legacy_dir)),
                   hashes = tools::md5sum(c(modern_exe, legacy_exe, templates, all_inputs,
                                            file.path(script_dir, c("run.R", "stress_helpers.R", "diagnostics.R")))))
+if(three_way) {
+  signature$implementations <- implementations
+  signature$decisions <- config$decisions
+  signature$hashes <- c(signature$hashes,tools::md5sum(file.path(script_dir,"three_way_helpers.R")))
+}
 signature_file <- file.path(run_dir, "experiment.rds")
 if (file.exists(signature_file)) {
   require_that(identical(readRDS(signature_file), signature),
@@ -94,14 +116,23 @@ verify_parameter_file(ensemble, parameter_file)
 
 cat("Experiment:", run_dir, "\n",
     length(case_names), "basins;", n_parameter_sets, "parameter sets;",
-    2 * length(case_names) * n_parameter_sets, "simulations\n",
+    length(implementations) * length(case_names) * n_parameter_sets, "simulations\n",
     length(time), "daily simulation records;", length(eval_time), "evaluation records\n",
     "Modern:", modern_exe, "\nLegacy:", legacy_exe, "\n")
 
 theta_for <- function(id) {
   setNames(as.numeric(unlist(ensemble[id, active_parameters], use.names = FALSE)), active_parameters)
 }
-pair_dir <- function(basin, id) file.path(run_dir, "pairs", basin, sprintf("p%04d", id))
+pair_dir <- function(basin, id) file.path(run_dir, if(three_way) "triplets" else "pairs", basin, sprintf("p%04d", id))
+finish_group <- function(folder, members, basin, id) {
+  if(three_way) finish_three_way(folder,members,basin,id,config) else
+    finish_pair(folder,members$modern,members$legacy,basin,id,config)
+}
+group_ok <- function(report) {
+  if(three_way) report$triplet$status=="TRIPLET" else report$pair$status=="PAIRED"
+}
+route_ok <- function(report) group_ok(report) && !is.null(report$routing) &&
+  all(report$routing$status=="PASS") && (!three_way || nrow(report$routing)==3L)
 attempt_dir <- function(folder) make_dir(tempfile("attempt-", tmpdir = make_dir(folder)))
 
 # ---- Per-basin preflight ---------------------------------------------------
@@ -119,19 +150,19 @@ for (basin in case_names) {
   } else {
     attempt <- attempt_dir(folder)
     theta <- theta_for(1)
-    modern <- align_control(attempt, "modern", basin, theta, staged[[basin]], config)
-    legacy <- align_control(attempt, "legacy", basin, theta, staged[[basin]], config)
-    alignment <- list(modern = modern[c("name", "offset")], legacy = legacy[c("name", "offset")])
-    summary <- finish_pair(folder, modern$result, legacy$result, basin, 1L, config)
-    require_that(summary$pair$status == "PAIRED", "Preflight pair failed")
-    if(summary$routing$status!="PASS")
+    probes <- setNames(lapply(implementations,function(k)
+      align_control(attempt,k,basin,theta,staged[[basin]],config)),implementations)
+    alignment <- lapply(probes,function(a) a[c("name","offset")])
+    summary <- finish_group(folder,lapply(probes,function(a) a$result),basin,1L)
+    require_that(group_ok(summary), "Preflight group failed")
+    if(!route_ok(summary))
       warning("Preflight routing discrepancy (outputs retained): ",folder)
     saveRDS(alignment, alignment_file)
     alignments[[basin]] <- alignment
   }
 }
 alignment_table <- do.call(rbind, lapply(case_names, function(basin) {
-  do.call(rbind, lapply(c("modern", "legacy"), function(implementation) {
+  do.call(rbind, lapply(implementations, function(implementation) {
     a <- alignments[[basin]][[implementation]]
     dates <- offset_dates(config, a$offset)
     data.frame(basin = basin, implementation = implementation, convention = a$name,
@@ -158,7 +189,8 @@ for (i in seq_len(nrow(jobs))) {
 }
 
 save_reports <- function() {
-  for (name in c("pair", "runs", "variables", "routing", "water_balance")) {
+  for (name in c(if(three_way) c("triplet","comparisons") else "pair",
+                 "runs", "variables", "routing", "water_balance")) {
     rows <- lapply(reports, function(x) x[[name]])
     x <- do.call(rbind, rows)
     if (!is.null(x)) write.csv(x, file.path(run_dir, paste0(name, ".csv")), row.names = FALSE)
@@ -173,7 +205,7 @@ limit <- if ("--pilot" %in% args) min(5L, n_parameter_sets) else n_parameter_set
 jobs <- jobs[jobs$parameter_set <= limit, ]
 pending <- vapply(seq_len(nrow(jobs)), function(i) {
   key <- job_key(jobs$basin[i], jobs$parameter_set[i])
-  is.null(reports[[key]]) || (retry_failed && reports[[key]]$pair$status != "PAIRED")
+  is.null(reports[[key]]) || (retry_failed && !route_ok(reports[[key]]))
 }, logical(1))
 jobs <- jobs[pending, ]
 
@@ -185,11 +217,9 @@ execute_pair <- function(i) {
   attempt <- attempt_dir(folder)
   theta <- theta_for(id)
   a <- alignments[[basin]]
-  modern <- run_member(file.path(attempt, "modern"), "modern", basin, id, theta,
-                       staged[[basin]], config, a$modern$offset)
-  legacy <- run_member(file.path(attempt, "legacy"), "legacy", basin, id, theta,
-                       staged[[basin]], config, a$legacy$offset)
-  finish_pair(folder, modern, legacy, basin, id, config)
+  members <- setNames(lapply(implementations,function(k)
+    run_member(file.path(attempt,k),k,basin,id,theta,staged[[basin]],config,a[[k]]$offset)),implementations)
+  finish_group(folder,members,basin,id)
 }
 
 # Process short batches with independent work directories; only the parent
@@ -210,19 +240,20 @@ if (nrow(jobs)) {
         next
       }
       reports[[job_key(j$basin, j$parameter_set)]] <- r
-      cat(j$basin, sprintf("%04d", j$parameter_set), r$pair$status,
-          r$pair$modern_status, r$pair$legacy_status,
-          if (is.null(r$routing)) "" else paste("routing", r$routing$status), "\n")
+      cat(j$basin, sprintf("%04d", j$parameter_set),
+          if(three_way) r$triplet$status else r$pair$status,
+          paste(r$runs$implementation,r$runs$status,sep="=",collapse=" "),
+          "routing", if(route_ok(r)) "PASS" else "FAIL/INCOMPLETE", "\n")
       fatal <- fatal || fatal_contract(r)
     }
     save_reports()
     if (fatal) stop("Worker or input/parameter/time contract failure. Inspect runs.csv and logs.")
   }
 }
-selected <- Filter(function(x) x$pair$parameter_set <= limit, reports)
-paired <- sum(vapply(selected, function(x) x$pair$status == "PAIRED", logical(1)))
-cat(sprintf("%d/%d pairs verified. Results: %s\n", paired, length(case_names) * limit, run_dir))
-routing_passed <- sum(vapply(selected, function(x)
-  !is.null(x$routing) && x$routing$status == "PASS", logical(1)))
-cat(sprintf("%d/%d independent routing audits passed.\n", routing_passed, paired))
+selected <- Filter(function(x) (if(three_way) x$triplet$parameter_set else x$pair$parameter_set) <= limit, reports)
+paired <- sum(vapply(selected,group_ok,logical(1)))
+label <- if(three_way) "triplets" else "pairs"
+cat(sprintf("%d/%d %s verified. Results: %s\n", paired, length(case_names) * limit, label, run_dir))
+routing_passed <- sum(vapply(selected,route_ok,logical(1)))
+cat(sprintf("%d/%d %s passed independent routing audits.\n", routing_passed, paired,label))
 quit(status = as.integer(paired != length(case_names) * limit || routing_passed != paired))
