@@ -508,3 +508,70 @@ The shared implementation and paired Century stress experiment are
 documented in `test/stress/README.md`. This stage changes no Fortran or
 solver physics. Any real conservation errors found by WB2 are candidates
 for subsequent independent WB3 patches.
+
+## WB3a: characterize the original full-step storage-floor defect
+
+The Century WB2 data established exact original-physics modern/legacy
+land-trajectory parity after aligning storage boundaries. Most remaining
+signed residuals are positive and occur in the lower soil. The worst
+cumulative gains were approximately 3.67 mm in 23 years. The original
+`UPDATSTATE` applies `MAX(1.e-6 * capacity, new_storage)` **after**
+integrating the fluxes; the floor is larger than the fractional lower bound
+used during the original Newton solve. This can create water every step
+even when the reservoirs receive no inflow.
+
+For a linear reservoir starting at the full-step minimum storage
+`S_f`, the no-inflow implicit Euler solution is
+`S* = S_f / (1 + k*dt)`. Resetting the storage to `S_f` introduces
+`S_f * k * dt / (1 + k*dt)` of water during each step.
+
+Two independent tests characterize the defect without modifying production
+physics:
+
+* `storage_floor_unit` links the actual `BUCKETSIZE`, `Q_BASEFLOW`,
+  `MSTATE_EQN` and `UPDATSTATE` routines and prescribes analytically
+  integrated implicit Euler endpoint losses. Wet controls close to working
+  precision; the dry controls must reproduce the predicted daily and
+  cumulative gains in both upper and lower stores, with the parallel and
+  single-reservoir architectures.
+* `storage_floor` runs the actual FUSE executable in original physics with
+  180 daily records of zero precipitation and PET, negligible percolation,
+  no snow, no interception and no routing. It uses in-bounds parameters with
+  fast linear baseflow recession to reach the historical storage floor
+  well before day 121. The first ten balance intervals are a wet control;
+  the last 60 compare the actual exported individual reservoir fluxes and
+  states with the analytical floor prediction. WB2 basin-scale ledgers
+  are also written. The per-reservoir diagnostic avoids cancellation in the
+  much larger aggregate tension storage and scales the control tolerance
+  with float32 export precision.
+
+Run the new characterization tests:
+
+```sh
+ctest --test-dir cmake-build-wb1 -R '^storage_floor(_unit)?$' --output-on-failure
+```
+
+A PASS here means that **the specific known defect has been reproduced**,
+not that the model conserves water. A failed execution or unexpected error
+does not count as a successful reproduction. No generic CTest WILL_FAIL
+or ignored exit code is used. Existing tests retain their original criteria.
+
+The same fixtures have a strict mode for WB3b. These invocations are
+expected to return nonzero before the correction (inspect the reported
+residual rather than treating any nonzero exit as evidence):
+
+```sh
+bin/storage_floor_unit --require-conservation
+Rscript test/regression/storage_floor.R /path/to/new/wb3-strict \
+    --exe "$PWD/bin/fuse.exe" --require-conservation
+```
+
+With a corrected model they must pass. At WB3b the default CTest
+registration should be switched to strict conservation; the historical
+characterization remains available for the pre-correction binary.
+Neither test establishes conservation for other configurations, adaptive
+methods or differentiable physics; those are separate validation tasks.
+The process test saves `status.csv` and, in each of `parallel/` and
+`single/`, `reservoir_ledger.csv`, `tail_summary.csv`, `daily.rds`,
+WB2 summaries, controls, logs and output NetCDFs. Temporary copied forcing
+files are deleted after each run.

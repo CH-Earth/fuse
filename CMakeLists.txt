@@ -396,6 +396,25 @@ if(BUILD_TESTING AND NOT FUSE_MPI)
   add_dependencies(sce_context_unit fuse_version)
   add_test(NAME sce_context_unit COMMAND sce_context_unit)
   set_tests_properties(sce_context_unit PROPERTIES LABELS process)
+  # Working-precision characterization of the original full-step storage floor.
+  # Uses the production baseflow, state equations and state-update routines.
+  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/storage-floor-test-modules")
+  add_executable(storage_floor_unit
+    src/numrec/nrtype.f90 src/share/fuse_globaldata.f90
+    src/types/model_defn_types.f90 src/share/model_defn_data.f90 src/share/model_defnames.f90
+    src/types/multiparam_types.f90 src/share/multiparam_data.f90
+    src/types/multistate_types.f90 src/share/multistate_data.f90
+    src/types/multiforce_types.f90 src/share/multiforce_data.f90
+    src/types/multi_flux_types.f90 src/share/multi_flux_data.f90
+    src/prelim/bucketsize.f90 src/physics_orig/q_baseflow.f90
+    src/physics_orig/mstate_eqn.f90 src/physics_orig/updatstate.f90
+    test/regression/storage_floor_unit.f90)
+  set_target_properties(storage_floor_unit PROPERTIES
+    Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/storage-floor-test-modules")
+  target_include_directories(storage_floor_unit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+  add_dependencies(storage_floor_unit fuse_version)
+  add_test(NAME storage_floor_unit COMMAND storage_floor_unit)
+  set_tests_properties(storage_floor_unit PROPERTIES LABELS process)
   find_program(RSCRIPT Rscript)
   if(RSCRIPT)
     function(fuse_test name script label)
@@ -410,7 +429,7 @@ if(BUILD_TESTING AND NOT FUSE_MPI)
     add_test(NAME water_balance_unit
       COMMAND "${RSCRIPT}" "${CMAKE_CURRENT_SOURCE_DIR}/test/stress/test_diagnostics.R")
     set_tests_properties(water_balance_unit PROPERTIES LABELS process)
-    foreach(script physics_mode precipitation_phase precipitation_transfer time_windows objective_metrics routing_reset routing_cells snow_band_areas output_timing water_balance)
+    foreach(script physics_mode precipitation_phase precipitation_transfer time_windows objective_metrics routing_reset routing_cells snow_band_areas output_timing water_balance storage_floor)
       if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test/regression/${script}.R")
         fuse_test(${script} ${script} process)
       endif()
