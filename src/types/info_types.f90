@@ -262,7 +262,6 @@ module info_types
  type :: differentiable_solver_config
   real(wp) :: err_iter_func = 1.e-12_wp ! threshold on half squared residual norm
   real(wp) :: err_iter_dx = 1.e-12_wp   ! scaled state increment tolerance
-  real(wp) :: fracstate_min = 1.e-8_wp  ! minimum fractional state for bounds
   real(wp) :: max_timestep_minutes = 1440._wp ! upper limit on forcing interval
  end type differentiable_solver_config
 

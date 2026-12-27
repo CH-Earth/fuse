@@ -13,7 +13,7 @@ module conserve_clamp_module
   
   contains
 
-  SUBROUTINE conserve_clamp(fuseStruct,DT,FRACSTATE_MIN,ERROR_FLAG)
+  SUBROUTINE conserve_clamp(fuseStruct,DT,ERROR_FLAG)
   ! ---------------------------------------------------------------------------------------
   ! Creator:
   ! --------
@@ -30,10 +30,8 @@ module conserve_clamp_module
   ! input/output
   type(fuse_work) , intent(inout)        :: fuseStruct  ! fuse work structure
   REAL(WP), INTENT(IN)                   :: DT          ! time step
-  real(wp), intent(in)                  :: fracstate_min
   LOGICAL(LGT), INTENT(OUT)              :: ERROR_FLAG  ! .TRUE. if extrapolation error
   ! internal
-  REAL(WP)                               :: XMIN        ! very small number
   INTEGER(I4B)                           :: ISTT        ! loop through model states
   REAL(WP)                               :: ERROR_LOSS  ! error (L/T)
   REAL(WP)                               :: TOTAL_LOSS  ! total loss (L/T)
@@ -49,7 +47,7 @@ module conserve_clamp_module
   ! ---------------------------------------------------------------------------------------
   ERROR_FLAG=.FALSE.   ! initialize with no extrapolation error
   ! ---------------------------------------------------------------------------------------
-  XMIN = FRACSTATE_MIN ! used to avoid zero derivatives
+  ! Empty stores contain exactly zero water.
   ! ---------------------------------------------------------------------------------------
   DO ISTT=1,NSTATE
    if (M_FLUX%QSURF.LT.0._wp) print *, 'start ', desc_int2str(cstate(istt)%isname), M_FLUX%QSURF
@@ -59,12 +57,12 @@ module conserve_clamp_module
     ! (1) FIX STATES IN THE UPPER LAYER
     ! -------------------------------------------------------------------------------------
     CASE (iopt_TENS1A)
-     IF (ESTATE%TENS_1A.LT.XMIN*DPARAM%MAXTENS_1A) THEN   ! too much drainage
-      ERROR_LOSS         = (ESTATE%TENS_1A - XMIN*DPARAM%MAXTENS_1A)/DT  ! error (L/T)
+     IF (ESTATE%TENS_1A.LT.0._wp) THEN   ! too much drainage
+      ERROR_LOSS         = ESTATE%TENS_1A/DT  ! error (L/T)
       TOTAL_LOSS         = M_FLUX%QSURF + M_FLUX%EVAP_1A                 ! total loss (L/T)
       M_FLUX%QSURF       = M_FLUX%QSURF     + (M_FLUX%QSURF  /TOTAL_LOSS)*ERROR_LOSS
       M_FLUX%EVAP_1A     = M_FLUX%EVAP_1A   + (M_FLUX%EVAP_1A/TOTAL_LOSS)*ERROR_LOSS
-      ESTATE%TENS_1A     = XMIN*DPARAM%MAXTENS_1A   ! (correct state)
+      ESTATE%TENS_1A     = 0._wp   ! (correct state)
       ERROR_FLAG         = .TRUE.
      ENDIF
      IF (ESTATE%TENS_1A.GT.DPARAM%MAXTENS_1A) THEN        ! too much input
@@ -78,10 +76,10 @@ module conserve_clamp_module
      M_FLUX%ERR_TENS_1A = ERROR_LOSS
     ! -------------------------------------------------------------------------------------
     CASE (iopt_TENS1B)
-     IF (ESTATE%TENS_1B.LT.XMIN*DPARAM%MAXTENS_1B) THEN   ! too much drainage
-      ERROR_LOSS         = (ESTATE%TENS_1B - XMIN*DPARAM%MAXTENS_1B)/DT
+     IF (ESTATE%TENS_1B.LT.0._wp) THEN   ! too much drainage
+      ERROR_LOSS         = ESTATE%TENS_1B/DT
       M_FLUX%EVAP_1B     = M_FLUX%EVAP_1B + ERROR_LOSS
-      ESTATE%TENS_1B     = XMIN*DPARAM%MAXTENS_1B   ! (correct state)
+      ESTATE%TENS_1B     = 0._wp   ! (correct state)
       ERROR_FLAG         = .TRUE.
      ENDIF
      IF (ESTATE%TENS_1B.GT.DPARAM%MAXTENS_1B) THEN        ! too much input 
@@ -95,12 +93,12 @@ module conserve_clamp_module
      M_FLUX%ERR_TENS_1B = ERROR_LOSS
     ! -------------------------------------------------------------------------------------
     CASE (iopt_TENS_1)
-     IF (ESTATE%TENS_1.LT.XMIN*DPARAM%MAXTENS_1) THEN    ! too much drainage
-      ERROR_LOSS         = (ESTATE%TENS_1 - XMIN*DPARAM%MAXTENS_1)/DT    ! error (L/T)
+     IF (ESTATE%TENS_1.LT.0._wp) THEN    ! too much drainage
+      ERROR_LOSS         = ESTATE%TENS_1/DT    ! error (L/T)
       TOTAL_LOSS         = M_FLUX%QSURF + M_FLUX%EVAP_1                  ! total loss (L/T)
       M_FLUX%QSURF       = M_FLUX%QSURF  + (M_FLUX%QSURF /TOTAL_LOSS)*ERROR_LOSS
       M_FLUX%EVAP_1      = M_FLUX%EVAP_1 + (M_FLUX%EVAP_1/TOTAL_LOSS)*ERROR_LOSS
-      ESTATE%TENS_1      = XMIN*DPARAM%MAXTENS_1    ! (correct state)
+      ESTATE%TENS_1      = 0._wp    ! (correct state)
       ERROR_FLAG         = .TRUE.
      ENDIF
      IF (ESTATE%TENS_1.GT.DPARAM%MAXTENS_1) THEN         ! too much input
@@ -114,12 +112,12 @@ module conserve_clamp_module
      M_FLUX%ERR_TENS_1 = ERROR_LOSS
     ! -------------------------------------------------------------------------------------
     CASE (iopt_FREE_1)
-     IF (ESTATE%FREE_1.LT.XMIN*DPARAM%MAXFREE_1) THEN    ! too much drainage
-      ERROR_LOSS         = (ESTATE%FREE_1 - XMIN*DPARAM%MAXFREE_1)/DT    ! error (L/T)
+     IF (ESTATE%FREE_1.LT.0._wp) THEN    ! too much drainage
+      ERROR_LOSS         = ESTATE%FREE_1/DT    ! error (L/T)
       TOTAL_LOSS         = M_FLUX%QPERC_12 + M_FLUX%QINTF_1              ! total loss (L/T)
       M_FLUX%QPERC_12    = M_FLUX%QPERC_12 + (M_FLUX%QPERC_12/TOTAL_LOSS)*ERROR_LOSS
       M_FLUX%QINTF_1     = M_FLUX%QINTF_1  + (M_FLUX%QINTF_1 /TOTAL_LOSS)*ERROR_LOSS
-      ESTATE%FREE_1      = XMIN*DPARAM%MAXFREE_1    ! (correct state)
+      ESTATE%FREE_1      = 0._wp    ! (correct state)
       ! correct subsequent states (deal appropriately with percolation)
       ! NOTE: do this here because only necessary to make corrections if M_FLUX%QPERC_12 changes
       SELECT CASE(SMODL%iARCH2)
@@ -161,14 +159,14 @@ module conserve_clamp_module
      M_FLUX%ERR_FREE_1 = ERROR_LOSS
     ! -------------------------------------------------------------------------------------
     CASE (iopt_WATR_1)
-     IF (ESTATE%WATR_1.LT.XMIN*MPARAM%MAXWATR_1) THEN    ! too much drainage
-      ERROR_LOSS         = (ESTATE%WATR_1 - XMIN*MPARAM%MAXWATR_1)/DT    ! error (L/T)
+     IF (ESTATE%WATR_1.LT.0._wp) THEN    ! too much drainage
+      ERROR_LOSS         = ESTATE%WATR_1/DT    ! error (L/T)
       TOTAL_LOSS         = M_FLUX%QSURF + M_FLUX%EVAP_1 + M_FLUX%QPERC_12 + M_FLUX%QINTF_1
       M_FLUX%QSURF       = M_FLUX%QSURF    + (M_FLUX%QSURF   /TOTAL_LOSS)*ERROR_LOSS
       M_FLUX%EVAP_1      = M_FLUX%EVAP_1   + (M_FLUX%EVAP_1  /TOTAL_LOSS)*ERROR_LOSS
       M_FLUX%QINTF_1     = M_FLUX%QINTF_1  + (M_FLUX%QINTF_1 /TOTAL_LOSS)*ERROR_LOSS
       M_FLUX%QPERC_12    = M_FLUX%QPERC_12 + (M_FLUX%QPERC_12/TOTAL_LOSS)*ERROR_LOSS
-      ESTATE%WATR_1      = XMIN*MPARAM%MAXWATR_1    ! (correct state)
+      ESTATE%WATR_1      = 0._wp    ! (correct state)
       ! correct subsequent states (deal appropriately with percolation)
       ! NOTE: do this here because only necessary to make corrections if M_FLUX%QPERC_12 changes
       SELECT CASE(SMODL%iARCH2)
@@ -212,10 +210,10 @@ module conserve_clamp_module
     ! (2) FIX STATES IN THE LOWER LAYER
     ! -------------------------------------------------------------------------------------
     CASE (iopt_TENS_2)
-     IF (ESTATE%TENS_2.LT.XMIN*DPARAM%MAXTENS_2) THEN    ! too much drainage
-      ERROR_LOSS         = (ESTATE%TENS_2 - XMIN*DPARAM%MAXTENS_2)/DT
+     IF (ESTATE%TENS_2.LT.0._wp) THEN    ! too much drainage
+      ERROR_LOSS         = ESTATE%TENS_2/DT
       M_FLUX%EVAP_2      = M_FLUX%EVAP_2 + ERROR_LOSS
-      ESTATE%TENS_2      = XMIN*DPARAM%MAXTENS_2    ! (correct state)
+      ESTATE%TENS_2      = 0._wp    ! (correct state)
       ERROR_FLAG         = .TRUE.
      ENDIF
      IF (ESTATE%TENS_2.GT.DPARAM%MAXTENS_2) THEN         ! too much input
@@ -241,10 +239,10 @@ module conserve_clamp_module
      M_FLUX%ERR_TENS_2 = ERROR_LOSS
     ! -------------------------------------------------------------------------------------
     CASE (iopt_FREE2A)
-     IF (ESTATE%FREE_2A.LT.XMIN*DPARAM%MAXFREE_2A) THEN    ! too much drainage
-      ERROR_LOSS         = (ESTATE%FREE_2A - XMIN*DPARAM%MAXFREE_2A)/DT
+     IF (ESTATE%FREE_2A.LT.0._wp) THEN    ! too much drainage
+      ERROR_LOSS         = ESTATE%FREE_2A/DT
       M_FLUX%QBASE_2A    = M_FLUX%QBASE_2A + ERROR_LOSS
-      ESTATE%FREE_2A     = XMIN*DPARAM%MAXFREE_2A   ! (correct state)
+      ESTATE%FREE_2A     = 0._wp   ! (correct state)
       ERROR_FLAG         = .TRUE.
      ENDIF
      IF (ESTATE%FREE_2A.GT.DPARAM%MAXFREE_2A) THEN         ! too much input
@@ -256,10 +254,10 @@ module conserve_clamp_module
      M_FLUX%ERR_FREE_2A = ERROR_LOSS
     ! -------------------------------------------------------------------------------------
     CASE (iopt_FREE2B)
-     IF (ESTATE%FREE_2B.LT.XMIN*DPARAM%MAXFREE_2B) THEN    ! too much drainage
-      ERROR_LOSS         = (ESTATE%FREE_2B - XMIN*DPARAM%MAXFREE_2B)/DT
+     IF (ESTATE%FREE_2B.LT.0._wp) THEN    ! too much drainage
+      ERROR_LOSS         = ESTATE%FREE_2B/DT
       M_FLUX%QBASE_2B    = M_FLUX%QBASE_2B + ERROR_LOSS
-      ESTATE%FREE_2B     = XMIN*DPARAM%MAXFREE_2B  ! (correct state)
+      ESTATE%FREE_2B     = 0._wp  ! (correct state)
       ERROR_FLAG         = .TRUE.
      ENDIF
      IF (ESTATE%FREE_2B.GT.DPARAM%MAXFREE_2B) THEN         ! too much input
@@ -271,15 +269,15 @@ module conserve_clamp_module
      M_FLUX%ERR_FREE_2B = ERROR_LOSS
     ! -------------------------------------------------------------------------------------
     CASE (iopt_WATR_2)
-     IF (ESTATE%WATR_2.LT.XMIN*MPARAM%MAXWATR_2) THEN    ! too much drainage
-      ERROR_LOSS         = (ESTATE%WATR_2 - XMIN*MPARAM%MAXWATR_2)/DT    ! error (L/T)
+     IF (ESTATE%WATR_2.LT.0._wp) THEN    ! too much drainage
+      ERROR_LOSS         = ESTATE%WATR_2/DT    ! error (L/T)
       TOTAL_LOSS         = M_FLUX%EVAP_2 + M_FLUX%QBASE_2
       M_FLUX%EVAP_2      = M_FLUX%EVAP_2  + (M_FLUX%EVAP_2 /TOTAL_LOSS)*ERROR_LOSS
       M_FLUX%QBASE_2     = M_FLUX%QBASE_2 + (M_FLUX%QBASE_2/TOTAL_LOSS)*ERROR_LOSS
-      ESTATE%WATR_2      = XMIN*MPARAM%MAXWATR_2   ! (correct state)
+      ESTATE%WATR_2      = 0._wp   ! (correct state)
       ERROR_FLAG         = .TRUE.
      ENDIF
-     IF (ESTATE%WATR_2.GT.MPARAM%MAXWATR_2) THEN
+     IF (SMODL%iARCH2.EQ.iopt_fixedsiz_2 .AND. ESTATE%WATR_2.GT.MPARAM%MAXWATR_2) THEN
       ERROR_LOSS         = (ESTATE%WATR_2 - MPARAM%MAXWATR_2)/DT 
       M_FLUX%OFLOW_2     = M_FLUX%OFLOW_2 + ERROR_LOSS
       ESTATE%WATR_2      = MPARAM%MAXWATR_2        ! (correct state)

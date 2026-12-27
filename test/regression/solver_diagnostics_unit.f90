@@ -51,6 +51,20 @@ program solver_diagnostics_unit
              diff_max_iterations, 1, x0(1)+1._wp, 'iteration exhaustion and fallback')
   call check(0, 1, 1, 0, 0, x0(1), 'reset after fallback')
 
+  ! Force the existing fallback to correct a negative explicit endpoint.
+  ! This checks the solver returns the corrected state (not the pre-clamp
+  ! endpoint), and its returned fluxes close both reservoir ledgers.
+  x0 = [.2_wp,.1_wp]
+  rhs_case = 4
+  rhs_calls = 0; jac_calls = 0
+  call implicit_solve(work,solver,x0,x1,nState,ierr,message)
+  if (ierr /= 0 .or. NUMSUB_NOCONV /= 1 .or. NUMSUB_ACCEPT /= 1 .or. &
+      MAXNUM_ITERNS /= diff_max_iterations .or. .not. all(x1 == 0._wp)) error stop 'dry fallback state/counters'
+  associate(f=>work%step%flux)
+    if (abs(x1(1)-x0(1)+f%EVAP_1+f%QPERC_12)>1.e-14_wp .or. &
+        abs(x1(2)-x0(2)-f%QPERC_12+f%QBASE_2)>1.e-14_wp) error stop 'dry fallback water balance'
+  end associate
+  print *, 'PASS: solver returns conservative clamped zero state'
   print *, 'PASS: differentiable solver diagnostic counters'
 
 contains

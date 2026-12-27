@@ -48,7 +48,7 @@ MODULE PAREXTRACT_MODULE
       case ('TIMSTEP_TYP'); parextract = real(ts_fixed, wp); return
       case ('ERRITERFUNC'); parextract = solver%err_iter_func; return
       case ('ERR_ITER_DX'); parextract = solver%err_iter_dx; return
-      case ('FSTATE_MIN');  parextract = solver%fracstate_min; return
+      case ('FSTATE_MIN');  parextract = 0._wp; return ! physical lower bound; not a solver control
       case ('MAX_TSTEP');   parextract = solver%max_timestep_minutes/(24._wp*60._wp); return
       case ('NITER_TOTAL'); parextract = real(diff_max_iterations, wp); return
       case ('INITL_GUESS','JAC_RECOMPT','CK_OVRSHOOT','SMALL_ESTEP','ERRTRUNCABS', &

@@ -488,6 +488,34 @@ if(BUILD_TESTING AND NOT FUSE_MPI)
   add_dependencies(solver_diagnostics_unit fuse_version)
   add_test(NAME solver_diagnostics_unit COMMAND solver_diagnostics_unit)
   set_tests_properties(solver_diagnostics_unit PROPERTIES LABELS process)
+  # Exact dry-state tests link the production differentiable RHS and solver.
+  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/zero-storage-test-modules")
+  add_executable(zero_storage_unit
+    src/numrec/nrtype.f90 src/share/multiconst.f90 src/numrec/nr.f90 src/numrec/nrutil.f90
+    src/numrec/gammp.f90 src/numrec/gammln.f90 src/numrec/gcf.f90 src/numrec/gser.f90
+    src/share/fuse_globaldata.f90 src/share/model_numerix.f90
+    src/types/model_defn_types.f90 src/share/model_defn_data.f90 src/share/model_defnames.f90
+    src/types/multiparam_types.f90 src/share/multiparam_data.f90
+    src/types/multistate_types.f90 src/share/multistate_data.f90
+    src/types/multiforce_types.f90 src/share/multiforce_data.f90
+    src/types/multi_flux_types.f90 src/share/multi_flux_data.f90
+    src/types/multibands_types.f90 src/types/multiroute_types.f90 src/types/multistats_types.f90
+    src/types/work_types.f90 src/types/info_types.f90
+    src/prelim/assign_stt.f90 src/prelim/bucketsize.f90 src/prelim/mean_tipow.f90 src/prelim/qbsaturatn.f90
+    src/util/xtry_2_str.f90 src/util/str_2_xtry.f90
+    src/physics/smoothers.f90 src/physics/mstate_rhs_diff.f90
+    src/physics/qsatexcess_diff.f90 src/physics/evap_upper_diff.f90 src/physics/evap_lower_diff.f90
+    src/physics/qinterflow_diff.f90 src/physics/qpercolate_diff.f90 src/physics/q_baseflow_diff.f90
+    src/physics/q_misscell_diff.f90 src/physics/mod_derivs_diff.f90
+    src/numrec/ludcmp.f90 src/numrec/lubksb.f90
+    src/physics/fix_ovshoot.f90 src/physics/conserve_clamp.f90 src/physics/implicit_solve.f90
+    test/regression/zero_storage_unit.f90)
+  set_target_properties(zero_storage_unit PROPERTIES
+    Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/zero-storage-test-modules")
+  target_include_directories(zero_storage_unit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+  add_dependencies(zero_storage_unit fuse_version)
+  add_test(NAME zero_storage_unit COMMAND zero_storage_unit)
+  set_tests_properties(zero_storage_unit PROPERTIES LABELS process)
   find_program(RSCRIPT Rscript)
   if(RSCRIPT)
     function(fuse_test name script label)

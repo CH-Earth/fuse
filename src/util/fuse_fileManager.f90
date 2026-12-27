@@ -101,6 +101,8 @@ contains
   integer(i4b) :: istat
   integer(i4b) :: n, i, j, k
   integer(i4b) :: nVars
+  real(wp) :: obsolete_floor
+  logical(lgt) :: obsolete_floor_seen
   character(len=256) :: lookup
   character(len=:), allocatable :: name
   
@@ -114,6 +116,7 @@ contains
   info%config%write_timeseries = .true.
   info%config%physics_mode = "original"
   info%config%diff_solver = differentiable_solver_config()
+  obsolete_floor_seen = .false.
 
   ! ----- load the root TOML table -----
   call toml_load(tbl, trim(info%config%cli_opts%control_file), error=error)
@@ -180,7 +183,10 @@ contains
         case ("differentiable_solver.err_iter_dx")
           call get_value(subtable, trim(keys(j)%key), info%config%diff_solver%err_iter_dx, stat=istat)
         case ("differentiable_solver.fracstate_min")
-          call get_value(subtable, trim(keys(j)%key), info%config%diff_solver%fracstate_min, stat=istat)
+          ! Preserve parsing of old, inactive differentiable controls in
+          ! original mode. In differentiable mode give a migration diagnostic.
+          call get_value(subtable, trim(keys(j)%key), obsolete_floor, stat=istat)
+          obsolete_floor_seen = .true.
         case ("differentiable_solver.max_timestep_minutes")
           call get_value(subtable, trim(keys(j)%key), info%config%diff_solver%max_timestep_minutes, stat=istat)
 
@@ -289,18 +295,18 @@ contains
       ierr=20; return
     endif
   else
+    if (obsolete_floor_seen) then
+      message=trim(message)//"remove differentiable_solver.fracstate_min; the lower storage bound is now zero"
+      ierr=20; return
+    endif
     associate(solver => info%config%diff_solver)
       if (.not. all(ieee_is_finite([solver%err_iter_func, solver%err_iter_dx, &
-                                   solver%fracstate_min, solver%max_timestep_minutes]))) then
+                                   solver%max_timestep_minutes]))) then
         message=trim(message)//"differentiable_solver values must be finite"
         ierr=20; return
       endif
       if (solver%err_iter_func <= 0._wp .or. solver%err_iter_dx <= 0._wp) then
         message=trim(message)//"differentiable_solver iteration tolerances must be positive"
-        ierr=20; return
-      endif
-      if (solver%fracstate_min <= 0._wp .or. solver%fracstate_min >= 1._wp) then
-        message=trim(message)//"differentiable_solver.fracstate_min must be between 0 and 1 (exclusive)"
         ierr=20; return
       endif
       if (solver%max_timestep_minutes <= 0._wp) then

@@ -3,6 +3,7 @@ module implicit_solve_module
  ! data types
  use nrtype                              ! variable types, etc.
  use work_types, only: fuse_work         ! fuse work structure
+ use multi_flux_types, only: fluxes
 
  ! modules
  use xtry_2_str_module                   ! puts state vector into FUSE state structure
@@ -142,6 +143,9 @@ module implicit_solve_module
  integer(i4b)                       :: it            ! index of newton iteration
  integer(i4b), parameter            :: maxit=diff_max_iterations
  logical(lgt)                       :: converged     ! flag for convergence
+ real(wp)                           :: dry_scale(nx) ! residual scale at nearly empty stores
+ real(wp)                           :: dry_tol       ! relative tolerance for dry storage
+ logical(lgt)                       :: dry_ok        ! guard against a spurious numerical floor
  ! internal: backtracking line search w/ overshoot reject 
  real(wp)                           :: xnorm         ! norm used in maximum step
  real(wp)                           :: dxnorm        ! norm used to evaluate step size
@@ -166,6 +170,7 @@ module implicit_solve_module
  real(wp)                           :: phi_best      ! best function evaluation
  real(wp)                           :: x_best(nx)    ! best state vector
  real(wp)                           :: g_best(nx)    ! dx/dt = g(x_best)
+ type(fluxes)                       :: flux_best     ! fluxes of the saved RHS evaluation
  logical(lgt)                       :: have_best     ! check if found a state vector
  logical(lgt)                       :: isClamped     ! check if fallback is clamped
  ! algorithmic control parameters (most passed through MODULE model_numerix)
@@ -200,7 +205,7 @@ module implicit_solve_module
 
  ! get the bounds for the state variables
  ! NOTE: This can be done outside of the time and iteration loops (keeping here for now)
- call get_bounds(fuseStruct, solver%fracstate_min, lower, upper)
+ call get_bounds(fuseStruct, lower, upper)
 
  ! put state vector into the fuse data structure
  call XTRY_2_STR(x0, fuseStruct%step%state0)
@@ -222,6 +227,12 @@ module implicit_solve_module
  accepted  = .false.
  converged = .false.
 
+ ! Use the existing tolerances also at very small storage. The absolute
+ ! residual criterion alone can accept ongoing drainage without updating
+ ! a nearly empty store. Use a relative residual test below the existing
+ ! 1 mm state-update normalization scale; wet-store criteria are unchanged.
+ dry_tol = min(sqrt(2._wp*solver%err_iter_func), solver%err_iter_dx)
+
  ! --- F(x), J(x), and objective phi
  call dx_dt(fuseStruct, x_try, g_x, Jg)  ! compute analytical Jacobian
  res = x_try - (x0 + g_x*dt)
@@ -234,7 +245,9 @@ module implicit_solve_module
    x_old = x_try
 
    ! check convergence
-   if (phi < solver%err_iter_func) then
+   dry_scale = max(abs(x0), abs(x_try), abs(dt*g_x))
+   dry_ok = all(dry_scale >= 1._wp .or. abs(res) <= dry_tol*dry_scale)
+   if (phi < solver%err_iter_func .and. dry_ok) then
      converged = .true.
      exit ! exit iteration loop
    end if
@@ -272,7 +285,7 @@ module implicit_solve_module
 
    ! implement active-set methods
    do i=1,nx
-     if (x_try(i) <= lower(i)+epsb .and. dx(i) < 0._wp) dx(i)=0._wp
+     if (x_try(i) <= lower(i) .and. dx(i) < 0._wp) dx(i)=0._wp
      if (x_try(i) >= upper(i)-epsb .and. dx(i) > 0._wp) dx(i)=0._wp
    end do
 
@@ -280,7 +293,7 @@ module implicit_solve_module
 
    ! line search control
    accepted = .false. ! flag to check if line search is accepted
-   alamin   = solver%err_iter_dx / maxval( abs(dx) / max(abs(x_try), 1.0_wp) )
+   alamin   = solver%err_iter_dx / max(tiny(1._wp), maxval(abs(dx) / max(abs(x_try), 1.0_wp)))
 
    lambda = 1.0_wp
    do ls_it = 1, ls_max
@@ -304,6 +317,7 @@ module implicit_solve_module
        phi_best  = phi_new
        x_best    = x_trial
        g_best    = g_trial
+       flux_best = fuseStruct%step%flux
        have_best = .true.
      endif
 
@@ -335,11 +349,14 @@ module implicit_solve_module
      phi_best  = phi
      x_best    = x_try
      g_best    = g_x
+     flux_best = fuseStruct%step%flux
      have_best = .true.
    endif
 
    ! tiny-step convergence
-   if (maxval( abs(x_try - x_old) / max(abs(x_try), 1._wp)  ) < solver%err_iter_dx) then
+   dry_scale = max(abs(x0), abs(x_try), abs(dt*g_x))
+   dry_ok = all(dry_scale >= 1._wp .or. abs(res) <= dry_tol*dry_scale)
+   if (maxval(abs(x_try - x_old) / max(abs(x_try), 1._wp)) < solver%err_iter_dx .and. dry_ok) then
      converged = .true.
      exit ! exit iteration loop
    end if
@@ -352,14 +369,19 @@ module implicit_solve_module
    NUMSUB_NOCONV = 1
 
    ! use explicit Euler if did not find anything
-   if( .not. have_best) call dx_dt(fuseStruct, x0, g_best)
+   if (.not. have_best) then
+     call dx_dt(fuseStruct, x0, g_best)
+   else
+     fuseStruct%step%flux = flux_best
+   end if
 
    ! use dx/dt = g(x_best)
    x_try = x0 + dt*g_best
 
    ! test bounds violations: if bounds exceeded, then clamp and disaggregate fluxes (conserve mass)
    call XTRY_2_STR(x_try, fuseStruct%step%state1)
-   call conserve_clamp(fuseStruct, dt, solver%fracstate_min, isClamped)
+   call conserve_clamp(fuseStruct, dt, isClamped)
+   call STR_2_XTRY(fuseStruct%step%state1, x_try)
    print*, 'WARNING: '//trim(message)//"failed to converge: use best function evaluation. Clamp = ", isClamped
 
  endif  ! if not converged

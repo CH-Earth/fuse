@@ -117,6 +117,29 @@ try_test("differentiable_rain_transfer", {
             pulse$vals$q_instnt[21]>0)
   record("differentiable_rain_transfer","PASS","45 mm rainfall delivered to effective precipitation, soil and runoff")
 })
+# A manufactured two-store dry-down with a rain pulse after the upper store
+# has drained below the obsolete positive bound. Use default solver tolerances
+# and the actual executable/NetCDF output, not the native test harness.
+dry2 <- modifyList(cases$pulse,list(params=as.list(c(
+  MAXWATR_1=200,MAXWATR_2=400,FRACTEN=.25,PERCRTE=500,PERCEXP=1,
+  QB_POWR=1,BASERTE=1000,LOGLAMB=5,TISHAPE=2,RFERR_MLT=1,AXV_BEXP=.25))))
+dry <- try_test("zero_storage_pulse",run("zero_storage_pulse",dry2,1L))
+try_test("zero_storage_pulse_balance", {
+  stopifnot(!is.null(dry))
+  z <- dry$vals
+  u <- z$watr_1; l <- z$watr_2
+  # No rain until the pulse. Earlier default floor was 2e-6 mm here.
+  stopifnot(all(u>=0),all(l>=0),sum(z$ppt)==45,
+            u[20]<1e-9,u[21]>u[20],tail(u,1)<1e-12)
+  # Compare each observed storage change with the matching interval fluxes.
+  ru <- diff(u)-(z$eff_ppt-z$qsurf-z$evap_1-z$qperc_12-z$qintf_1-z$oflow_1)[-1]
+  rl <- diff(l)-(z$qperc_12-z$qbase_2-z$evap_2-z$oflow_2)[-1]
+  stopifnot(max(abs(c(ru,rl)))<1e-4,abs(sum(ru))<1e-4,abs(sum(rl))<1e-4)
+  with_nc(dry$params,function(nc) {
+    stopifnot(all(getvar(nc,"FSTATE_MIN")==0),all(getvar(nc,"mean_noconv")==0))
+  })
+  record("zero_storage_pulse_balance","PASS","dry-down below former floor, rewetting and two-store balance")
+})
 # Native run summaries must reflect the differentiable fixed-step solver.
 # The time-series solver fields broadcast globals at output time; do not
 # interpret those fields as independent per-interval counters.
@@ -181,19 +204,19 @@ for (n in c("missing_file","omit","poison")) {
 }
 try_test("original_missing_key",run("original_missing_key",p,0L,numerics="omit",reject="model.numerics_file is required"))
 try_test("original_missing_file",run("original_missing_file",p,0L,numerics="missing_file",reject="model numerix file"))
-defaults <- c("err_iter_func = 1.0e-12","err_iter_dx = 1.0e-12","fracstate_min = 1.0e-8","max_timestep_minutes = 1440.0")
+defaults <- c("err_iter_func = 1.0e-12","err_iter_dx = 1.0e-12","max_timestep_minutes = 1440.0")
 try_test("explicit_solver_defaults",{
   z <- run("explicit_solver_defaults",p,1L,numerics="omit",solver=defaults)
   stopifnot(identical(z$vals,d$vals),identical(read_params(dirname(z$params)),read_params(dirname(d$params))))
 })
-custom <- c("err_iter_func = 1.0e-5","err_iter_dx = 1.0e-7","fracstate_min = 1.0e-4","max_timestep_minutes = 2880.0")
+custom <- c("err_iter_func = 1.0e-5","err_iter_dx = 1.0e-7","max_timestep_minutes = 2880.0")
 try_test("custom_solver",{
   z <- run("custom_solver",p,1L,numerics="omit",solver=custom)
   stopifnot(!identical(z$vals$watr_1,d$vals$watr_1))
   with_nc(z$params,function(f) {
     stopifnot(identical(ncatt_get(f,"ERRITERFUNC","units")$value,"mm2"),
               identical(ncatt_get(f,"SOLUTION","long_name")$value,"2=implicit Euler (differentiable)"))
-    expected <- c(SOLUTION=2,TIMSTEP_TYP=0,ERRITERFUNC=1e-5,ERR_ITER_DX=1e-7,FSTATE_MIN=1e-4,MAX_TSTEP=2,NITER_TOTAL=100)
+    expected <- c(SOLUTION=2,TIMSTEP_TYP=0,ERRITERFUNC=1e-5,ERR_ITER_DX=1e-7,FSTATE_MIN=0,MAX_TSTEP=2,NITER_TOTAL=100)
     for(k in names(expected)) stopifnot(isTRUE(all.equal(as.numeric(getvar(f,k)),unname(expected[k]),tolerance=1e-6)))
     for(k in c("INITL_GUESS","JAC_RECOMPT","CK_OVRSHOOT","SMALL_ESTEP","ERRTRUNCABS","ERRTRUNCREL","THRESH_FRZE","STEP_SAFETY","RMIN","RMAX","MIN_TSTEP"))
       stopifnot(all(getvar(f,k)==-9999))
@@ -201,14 +224,18 @@ try_test("custom_solver",{
   record("custom_solver_metadata","PASS","active settings exported; unused original controls missing")
 })
 try_test("original_ignores_solver",{
-  z <- run("original_ignores_solver",p,0L,solver=custom)
+  z <- run("original_ignores_solver",p,0L,solver=c(custom,"fracstate_min = 1.0e-4"))
   stopifnot(identical(z$vals,o$vals),identical(read_params(dirname(z$params)),read_params(dirname(o$params))))
 })
 invalid_solver <- list(bad_func="err_iter_func = 0.0",bad_dx="err_iter_dx = -1.0",
-                       bad_fraction="fracstate_min = 1.0",zero_fraction="fracstate_min = 0.0",
                        bad_max="max_timestep_minutes = -1.0",bad_type='err_iter_dx = "bad"',
                        bad_nan="err_iter_func = nan",bad_inf="max_timestep_minutes = inf")
 for(id in names(invalid_solver)) try_test(id,run(id,p,1L,numerics="omit",solver=invalid_solver[[id]],reject="differentiable_solver"))
+for (value in c("0.0","1.0e-8","1.0e-4")) {
+  id <- paste0("obsolete_floor_",value)
+  try_test(id,run(id,p,1L,numerics="omit",solver=paste("fracstate_min =",value),
+                  reject="remove differentiable_solver.fracstate_min"))
+}
 try_test("unknown_solver_key",run("unknown_solver_key",p,1L,solver="method = 2",reject="unexpected entry"))
 try_test("invalid_toml_key",run("invalid_toml_key",p,toml_mode='unknown_physics_mode = "differentiable"',reject="unexpected entry"))
 try_test("reference_control_equivalence",{

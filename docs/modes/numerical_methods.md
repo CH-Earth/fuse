@@ -64,19 +64,34 @@ physics_mode = "differentiable" # or "original" (default)
 [differentiable_solver]
 err_iter_func = 1.0e-12
 err_iter_dx = 1.0e-12
-fracstate_min = 1.0e-8
 max_timestep_minutes = 1440.0
 ```
 
-The four optional solver controls shown are the defaults from the supplied
+The three optional solver controls shown are the defaults from the supplied
 FUSE v2 fixture. They apply only to differentiable physics:
 
 | Key | Meaning |
 |-----|---------|
 | `err_iter_func` | Positive threshold on half the squared implicit residual norm (mm²). |
 | `err_iter_dx` | Positive threshold on scaled state updates; also used in line search. |
-| `fracstate_min` | Strictly between zero and one; fractional state floor used in bounds and the conservative clamp. |
 | `max_timestep_minutes` | Positive upper limit on forcing interval length, in minutes; does not enable substeps. |
+
+The physical lower bound of water-depth stores is now exactly zero.
+The differentiable solver has no fractional storage-floor control; remove
+`fracstate_min` from older `[differentiable_solver]` tables, even when
+set to zero. A differentiable run with this obsolete key fails with a
+migration diagnostic. Original physics continues to ignore the
+differentiable controls and to use its unchanged numerics file.
+
+At nearly empty stores, an absolute implicit residual alone can accept
+a nonzero withdrawal with no change in storage. Both convergence exits
+also require a relative residual for stores whose scale is below 1 mm
+(the existing state-update normalization scale). For each such store,
+the scale is max(abs(initial storage), abs(trial storage), abs(dt*RHS))
+and the relative tolerance is min(sqrt(2*err_iter_func), err_iter_dx).
+This does not introduce another solver control or a minimum storage.
+The lower active set applies at the physical bound, not a positive
+distance from it.
 
 Values must be finite. The current solver always takes one full forcing
 interval with implicit Euler, the existing Newton/line-search algorithm
@@ -90,7 +105,7 @@ table instead of the old selector value 1 (0 or omission maps to
 `physics_mode = "original"`). The original 18-record reader does not
 interpret trailing records and no longer selects the pathway; omission
 of the TOML selector always means original. For differentiable runs copy
-any customized old records 9, 10, 12 and 18 into the four named keys
+any customized old records 9, 10 and 18 into the three named keys
 above, respectively; the default example needs no overrides. The legacy
 `numerics_file` may remain as a path when switching between pathways, or
 be omitted entirely for differentiable runs. It is not opened by the
@@ -99,7 +114,7 @@ the legacy file and uses its original controls, not this solver table.
 
 The existing NetCDF scalar parameter inventory is retained. Original
 numerical metadata is unchanged. Differentiable output reports the actual
-TOML values, fixed implicit Euler code 2, fixed-step code 0 and iteration
+TOML values, `FSTATE_MIN = 0` (the physical lower bound), fixed implicit Euler code 2, fixed-step code 0 and iteration
 limit 100; unused original numerical settings are reported as the
 existing missing sentinel (-9999), not as fictitious legacy controls.
 `MAX_TSTEP` remains expressed in days. As before, the output global

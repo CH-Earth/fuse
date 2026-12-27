@@ -118,7 +118,7 @@ The original pathway requires its historical 18-record numerics file.
 Differentiable runs never open it, and `numerics_file` may be omitted.
 Remove the obsolete nineteenth numeric selector: it is no longer read,
 and omission of the TOML selector selects original. The current
-differentiable fixed-step solver's four controls and migration guidance
+differentiable fixed-step solver's three controls and migration guidance
 are documented in [Numerical solution methods](../../docs/modes/numerical_methods.md).
 The CLI run mode remains independent of physics. The effective mode is
 printed once and written as the `physics_mode` global attribute in both
@@ -556,8 +556,9 @@ not that the model conserves water. A failed execution or unexpected error
 does not count as a successful reproduction. No generic CTest WILL_FAIL
 or ignored exit code is used. Existing tests retain their original criteria.
 
-The same fixtures have a strict mode for WB3b. These invocations are
-expected to return nonzero before the correction (inspect the reported
+The same original-physics fixtures have a strict conservation mode.
+These invocations are expected to return nonzero because original physics
+is intentionally unchanged (inspect the reported
 residual rather than treating any nonzero exit as evidence):
 
 ```sh
@@ -566,9 +567,9 @@ Rscript test/regression/storage_floor.R /path/to/new/wb3-strict \
     --exe "$PWD/bin/fuse.exe" --require-conservation
 ```
 
-With a corrected model they must pass. At WB3b the default CTest
-registration should be switched to strict conservation; the historical
-characterization remains available for the pre-correction binary.
+Keep the default original-physics CTest registration in characterization
+mode. The separate differentiable zero-storage test below requires
+conservation; it does not change these original-physics expectations.
 Neither test establishes conservation for other configurations, adaptive
 methods or differentiable physics; those are separate validation tasks.
 The process test saves `status.csv` and, in each of `parallel/` and
@@ -726,12 +727,72 @@ For the fixed-step differentiable solver, the existing diagnostic fields mean:
 | `mean_reject` | Zero: no rejected temporal substeps; rejected line-search trials are not temporal rejections. |
 | `mean_noconv` | Fraction of forcing intervals taking the existing non-convergence fallback. |
 
-Counts use the existing convergence decisions, including the tiny-step exit.
-An accepted interval does not imply Newton convergence. The iteration limit,
-tolerances, residuals, line-search logic, fallback, states and fluxes are
-unchanged. Original-mode instrumentation is unchanged. These definitions use
+Counts reflect the solver convergence decisions, including the tiny-step
+exit and the dry-state residual guard introduced below. An accepted
+interval does not imply Newton convergence. Original-mode instrumentation
+is unchanged. These definitions use
 the existing native run aggregation (sums over active cell-step calls divided
 by forcing interval count); they are per-interval averages for a lumped basin,
 not per-cell averages for a distributed domain. The legacy time-series solver
 fields still broadcast the most recent global scalars at output-chunk time;
 use the native parameter summaries, not those fields, for stress diagnostics.
+
+### WB3b.2c: zero physical storage bounds (differentiable soil only)
+
+The original full-step update imposes a hard-coded fractional floor of
+1e-6 independently of the 1e-8 Newton bound used in the stress fixture.
+The differentiable solver bypasses that update and previously retained
+only a fractional bound of 1e-8. This explains why much of the systematic
+gain can disappear even while a smaller artificial bound remains.
+The three-way experiment alone does not isolate the effects of solver
+and constitutive changes.
+
+Remove `fracstate_min` from the differentiable solver configuration
+and from the bounds/clamp interfaces. The lower bound on water-depth
+stores is zero, independent of capacity. The dormant signed exponential
+groundwater coordinate retains its distinct lower safeguard. Original
+physics, the original numerics reader and the original storage-floor
+characterization are unchanged. Differentiable parameter output retains
+`FSTATE_MIN` for compatibility, with value zero. Remove the obsolete
+key from older differentiable TOML controls.
+
+The bounds-aware power and evaporation laws introduced in WB3b.2a/b
+already have finite state partials and exactly zero withdrawals at zero
+storage. No additional constitutive smoother is required. To avoid a
+numerical plateau at small positive depths, the solver now requires
+relative residual closure for nearly empty stores at both convergence
+exits, using the existing tolerances and 1 mm state-update normalization.
+The lower active set blocks an outward step only at the actual bound.
+The fallback restores the fluxes of the selected RHS evaluation and
+returns the state after conservative correction. The unlimited
+groundwater reference scale is not treated as a physical capacity by
+the fallback. These are differentiable integration corrections, not
+changes to the original solver or to the constitutive equations.
+
+```sh
+cmake --build cmake-build-wb1 --parallel 8
+bin/zero_storage_unit
+ctest --test-dir cmake-build-wb1 --output-on-failure -R '^(zero_storage_unit|solver_diagnostics_unit|physics_mode|smooth_power_unit|smooth_fraction_unit|constitutive_boundary_unit|water_balance(_unit)?|storage_floor(_unit)?)$'
+```
+
+* `zero_storage_unit` links the production differentiable constitutive
+  equations and implicit solver. It checks both Jacobian columns at
+  the dry corner and the inward partial on mixed dry/wet faces;
+  three ARNO exponents, four percolation/baseflow exponents, and
+  independent perturbations of ten adjustable soil parameters with
+  derived quantities recomputed. Dry donor fluxes and their parameter
+  partials vanish exactly. The parameter checks are constitutive
+  finite differences against exact dry identities, not a new model
+  parameter-Jacobian or trajectory-gradient API.
+* It also checks rewetting, repeated recession, an analytical linear
+  recession starting below the historical bounds, component water
+  balance, and conservative fallback at zero, in working precision.
+* `solver_diagnostics_unit` adds a manufactured iteration-exhaustion
+  case to verify the returned corrected state, matching fluxes and
+  diagnostic counters. `physics_mode` checks a native dry/rewet
+  simulation, the exported storage and balance, the zero metadata
+  value and rejection of the retired TOML key.
+
+The original floor and strict original admissibility tests continue to
+characterize known original-mode defects. The new conservation checks
+are specific to the active differentiable two-store soil configuration.
