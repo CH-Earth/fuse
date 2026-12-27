@@ -1,41 +1,23 @@
 # Differentiable FUSE v2 — Stage 2: forward-model correctness
 
-**27 December 2026 · Task 2.10a validation checkpoint (macOS and metadata placement correction)**
+**27 December 2026 · Task 2.11 Stage 2 closeout**
 
-Status: Stage 1 and Tasks 2.1–2.4a and 2.6 are complete. Task 2.6 was
-committed and pushed by the repository owner to the fork at
-`61c315ae670bfde30a9c67d69e62db94a2b7efd1`, the clean base for Task 2.8a.
-Tasks 2.5a, 2.5b and 2.7 remain intentionally skipped by owner decision
-to preserve inherited solver and storage behavior. Task 2.8a resets
-hillslope-routing history at the beginning of each independent modern
-model evaluation (Linux and owner-reported macOS validation passed).
-Task 2.8b isolates that history per local land unit and retains the
-original gamma and bypass equations. The pinned historical FUSE v1 code
-remains untouched. Task 2.8b Linux and owner-reported macOS validation
-passed (12/12 registered CTest tests on each platform), and the owner
-reports committing and pushing it to the fork. Task 2.8c restores the
-historical FUSE retained-length bound; existing routing equations and
-probability thresholds remain unchanged. Task 2.8c passed Linux and
-owner-reported macOS verification, and the owner reports committing and
-pushing it to the fork. Task 2.9 corrects the modern SCE callback
-target lifetime without changing the algorithm or any scientific
-calculation. Linux and owner-reported macOS verification passed
-(13/13 registered CTest tests on each platform). The owner reports
-committing and pushing Task 2.9 to the fork. Task 2.10 enforces the
-existing differentiable snow area-sum rule during model setup rather
-than during integration. Linux Release and owner-reported macOS
-verification passed (14/14 registered CTest tests on each platform),
-with the Linux focused bounds-checked Debug test also passing.
-The owner validated the final type-only module correction on macOS and
-reports committing and pushing Task 2.10 to the fork. Before closeout,
-Task 2.10a separates physics-mode selection and differentiable solver
-settings from the legacy numerical configuration. The final version also
-relocates pathway-specific parameter metadata to PARDESCRIBE. Linux and
-owner-reported macOS validation passed (14/14 registered CTest tests on
-each platform). Task 2.10a is ready for the owner to commit and push;
-no commit or push has been performed by the assistant.
-This note distinguishes the user's Stage 2 task numbering from the roadmap
-in design revision 0.2 (where this work is part of Stage 1, forward correctness).
+Status: Stage 1 and Tasks 2.1–2.4a, 2.6, 2.8a–2.8c, 2.9,
+2.10 and 2.10a are implemented and tested. Tasks 2.5a, 2.5b and 2.7
+are intentionally skipped by owner decision to preserve original FUSE
+behavior. The owner committed and pushed Task 2.10a and cleaned the
+branch history, separating the SUNDIALS audit and CENTURY preprocessing
+onto their own branches in the fork. The cleaned source is
+`83754f950fa7af750c4272347992d86048150be2`; the owner reports
+14/14 CTest tests passed on macOS on that revision. See Task 2.11
+for exact-commit verification, reference capture, and the disposition
+of the remaining audit findings. Task 2.11 verification and versioned
+Linux reference capture are complete. Stage 2 is a scoped
+forward-regression milestone, not a certification of all equations, solver convergence,
+physical conservation, derivatives, MPI or thread safety.
+This note distinguishes the user's Stage 2 task numbering from the
+roadmap in design revision 0.2 (where this work is part of Stage 1,
+forward correctness).
 
 ## Provenance (historical Task 2.1 checkpoint)
 
@@ -77,8 +59,8 @@ in design revision 0.2 (where this work is part of Stage 1, forward correctness)
 | 2.9 | **Implemented; Linux and macOS verification passed:** F14 SCE callback target lifetime; add TARGET to three modern SCE driver dummies. | Sequential A/B/A context identity, mutation and cleanup; non-TARGET caller; 254 checks Release/Debug; diagnostic compile contract; unchanged actual optimizer scores, vectors, ASCII logs, and model trajectories. |
 | 2.10 | **Implemented; Linux and macOS verification passed:** F22 differentiable snow band-area validation during setup. | Existing 1e-6 active differentiable snow area-sum requirement, original reader 1e-2 unchanged, reject invalid inputs before output with nonzero status, both layouts/precisions and chunk parity, no snow equations or area normalization. |
 | 2.10a | **Implemented; Linux and macOS verification passed:** Move physics selection and differentiable solver controls to TOML; restore GETNUMERIX as the legacy-only reader. | No legacy file dependency in differentiable def/idx/opt/sce; historical original and matched differentiable trajectories unchanged; actual solver metadata; prior reference data retained. |
-| 2.11 (proposed) | Stage 2 closeout and reference capture. | Review unresolved findings and scope; preserve historical reference data. |
-| Further audit checkpoints before certifying forward foundation | F03 original canopy carry, F04 per-cell delay isolation, F14 SCE target lifetime, F22 band-area tolerance; F05/F06/F12/F13 accepted-step, ARNO and clamp issues. | Canopy pulse/dry PET, multi-cell reversed-order/masked runs, repeated in-process evaluation, band-area tests. The conservative two-store solve and endpoint law are separate scientific/numerical design stages under revision 0.2; do not conflate selection with solver correctness. |
+| 2.11 | **Complete (verified native reference):** Stage 2 closeout and versioned reference capture. | Exact cleaned revision, Linux and owner-reported macOS verification, independent strict reference replay; preserve historical data and document remaining audit findings. |
+| Further audit checkpoints before certifying forward foundation | F03 original canopy carry remains open; F05/F06/F13 accepted-step, ARNO and clamp issues, and other unresolved findings in the Task 2.11 register. | The conservative two-store solve and endpoint law are separate scientific/numerical design stages under revision 0.2; do not conflate physics selection, regression parity, or solver configuration with solver correctness. |
 
 For each change capture a reproducing test, state expected changed variables
 and domains before running, implement smallest correction, run fast then full
@@ -1681,10 +1663,289 @@ No change to this floor or to the state-constraint algorithm was made.
 Reconsidering the floor with future solver and SUNDIALS design is
 separate work.
 
-**Final Task 2.10a status:** Linux and macOS validation complete; ready
-for the owner's commit and push to the fork only, including the final
-metadata-placement correction and this plan. The combined Task 2.10a
+**Task 2.10a status at that checkpoint:** Linux and macOS validation
+complete. Superseded by the owner's subsequent commit, push and branch
+cleanup, documented in Task 2.11 below. The combined Task 2.10a
 source, tests and documentation diff comprises 32 files besides this
 plan. No commit or push by the assistant. Next: Task 2.11, Stage 2
 closeout and reference capture; maintain the documented owner-approved
 deferrals and preserve all historical regression references.
+
+## Task 2.11 — Stage 2 closeout and reference capture (27 December 2026)
+
+### Scope and source provenance
+
+This task closes the **owner-approved Stage 2 forward-correction and
+regression milestone**, not the entire forward-model scientific audit.
+No change to Fortran, scientific equations, numerical settings,
+regression expectations, test controls, submodule pins, or historical
+references is required. The next solver and derivative work must treat
+the remaining findings as open requirements.
+
+- The owner reports that the cleaned branch and the two separate branches
+  preserving the SUNDIALS audit and CENTURY preprocessing are pushed to
+  the fork, and all **14/14 registered CTest tests passed on macOS** on
+  the cleaned branch (no individual timings or native paired-reference
+  comparison supplied).
+- Tested source: `83754f950fa7af750c4272347992d86048150be2`,
+  verified from the owner-provided Git bundle
+  `FUSE_stage2_83754f9.bundle` against the known prerequisite
+  `61c315ae670bfde30a9c67d69e62db94a2b7efd1`. The bundle was verified
+  and fetched into a local scratch-only ref, and a detached clean
+  worktree built at the full commit. The actual Git tree also exactly
+  matches the reconstructed final Task 2.10a tracked source.
+- Cleaned range `d076d98..83754f9`: 17 commits. Task 2.9 and 2.10
+  acquired new hashes when the history was rewritten. The two removed
+  unrelated commits were `7f39eaf` (SUNDIALS audit) and `c9d34ae`
+  (CENTURY preprocessing); neither belongs to the cleaned branch.
+  Separate branches are preserved by the owner; local verification of
+  the uploaded bundle does not independently verify their remote tips.
+- Pinned dependencies: mizuRoute
+  `28514dea3fd28a2f820c7ecaa9014f820c1bb220`, toml-f
+  `28f4601fe0992ed17a6b97e230a61289f56bcd8e`.
+  Legacy comparison source is the unchanged pinned FUSE v1 revision
+  `3df37245c30a9ec7227d92b7ff33242ab937f862`.
+- The untracked `test/CAN_05BB001/distributed/input/hydrofabric_mizuRoute_new.nc`
+  in the owner's macOS status is the configured augmented hydrofabric
+  output (see `hfabric_newfile` in TOML). It is not part of the
+  committed source/reference fixture. Leave it untracked unless the
+  owner makes a separate decision about retaining generated files.
+- `GETNUMERIX` is again identical to the base `d076d98` implementation.
+  Differentiable solver settings are independent of the legacy numerics
+  file. No further refactor is needed for this closeout.
+
+| Retained commit | Purpose |
+|---|---|
+| `cd92783` | Initial design specification |
+| `afc750c` | Technical audit |
+| `4e05c3d` | R regression framework |
+| `f91b3a8` | Task 2.1 physics selection |
+| `fe50f8d` | Task 2.2a precipitation phase |
+| `d03d9b0` | Task 2.2b rainfall transfer |
+| `c2fd58a` | CMake and regression integration |
+| `b606f92` | CMake simplification |
+| `9a5560a` | Task 2.3 NetCDF output and lifecycle |
+| `e050b9d` | Task 2.4a physical time windows |
+| `61c315a` | Task 2.6 objective metrics |
+| `a2ab288` | Task 2.8a routing evaluation reset |
+| `0fe63e7` | Task 2.8b per-land-unit routing history |
+| `0afd47d` | Task 2.8c routing horizon guard |
+| `f07788b` | Task 2.9 SCE callback target lifetime (rewritten) |
+| `40e82cd` | Task 2.10 differentiable snow areas (rewritten) |
+| `83754f9` | Task 2.10a physics/solver TOML; legacy GETNUMERIX; metadata placement |
+
+Tasks 2.5a (diagnostics), 2.5b (legacy adaptive Euler) and 2.7
+(storage floors) remain intentionally skipped; absence of a change
+does not certify correctness. In Task 2.6 we corrected the modern
+shared metric path used by differentiable physics, without changing
+the pinned legacy code. The Task 2.2a modern original phase-partition
+correction predates the more restrictive later owner scope decisions;
+it is explicitly retained, not reverted or hidden by a baseline change.
+
+### Verification and new reference
+
+A fresh out-of-tree Linux Release build used GNU Fortran 14.2.0,
+NetCDF-C 4.9.3, NetCDF-Fortran 4.5.4, CMake 3.31.6, R 4.5.0 and
+`OMP_NUM_THREADS=1`. The executable reports the full verified Git hash.
+The exact committed source and submodules remained unchanged.
+
+| Gate | Result |
+|---|---|
+| Bundle prerequisite, exact commit and tree comparison | Pass; no differences from final reconstructed Task 2.10a |
+| Clean Release build | Pass |
+| All 14 registered CTest tests | Pass (133.37 s); four compiled/smoke tests and ten R suites |
+| Owner macOS CTest after branch cleanup | 14/14 pass; owner report |
+| Full paired native R strict reference (prior Task 2.10a) | 102 PASS, 1 unchanged historical legacy XFAIL, 0 FAIL/DIFF (72 modern passes, 30 legacy passes, 1 legacy XFAIL) |
+| Strict reread/re-execution against new Stage 2 Linux reference | 102 PASS, 1 unchanged historical legacy XFAIL, 0 FAIL/DIFF; identical status inventory |
+| Raw comparison against last Task 2.10a focused CTest results | 492 NetCDF files including all variable/dimension data and non-provenance attributes exactly equal; 282 RDS objects and 11 SCE ASCII logs exactly equal |
+| Additional R suites outside CTest | 26/26 checks passed across output_swe (4), output_chunks (8), output_finalize (10), output_network_chunks (4) |
+| Independent full R diagnostic analysis | Pass; 45 mm pulse/phase closure in modern cases; historical legacy equality loss retained |
+| SHA-256 manifest and archive integrity | 5,308 SHA-256 entries verified before compression and after independent archive extraction |
+
+The complete validated CTest set is version, metrics_unit,
+routing_reset_unit, sce_context_unit, fast, full, physics_mode,
+precipitation_phase, precipitation_transfer, time_windows,
+objective_metrics, routing_reset, routing_cells and snow_band_areas.
+The raw before/after check excluded only four build/source provenance
+attributes; changed values were limited to `fuse_build_time` and
+`fuse_git_hash` (492/492 each); branch and version were identical.
+The comparison explicitly checked the full actual hash in each new
+modern NetCDF file. No comparator tolerance, fixture or reference
+was changed.
+
+There are no unexpected numerical differences to resolve. The
+independent analysis again shows the expected modern phase partition
+(45 mm received for 45 mm input; the pinned v1 equality case receives
+0 mm and is XFAIL). The ordinary rainfall pulse receives 45 mm in
+both versions. The original explicit/implicit comparison's runoff
+RMSE decreases from 1.1235813 to 0.2717705, 0.0678070 and
+0.0112450 mm/day as the maximum internal step decreases from 1440
+to 360, 90 and 15 min, respectively. This diagnostic is not a test
+of the future SUNDIALS method.
+
+The known original storage-floor diagnostics remain visible:
+the `field_prms` and `field_sac` accumulated soil defects on
+floor-hit intervals are about -1.643 mm and -0.195 mm, respectively
+(the signed convention of the independent R ledger). These are not
+new discrepancies: the strict earlier reference agrees. The owner
+explicitly deferred changing inherited storage floors (2.7). No claim
+is made that every accepted-step residual or every scientific flux
+balance is correct. The independent anchor KGE using Pearson's
+correlation is -0.177663490238876, distinct from the historical
+normalization diagnostic -0.177713668877213 (Task 2.6).
+
+New reference archive: `FUSE_stage2_linux_reference_83754f9.tar.gz`.
+Its `reference/` directory contains provenance, version, tracked
+source checksums, CMake configure/build logs and cache, full CTest
+logs/results, both full native paired R runs, the analysis tables
+and PDF, four focused extra R suites, comparison script/logs, and
+SHA-256 inventory. The build objects and the developer's local
+source tree are not included. Extract into an empty location;
+verify the manifest from inside `reference/` with
+`shasum -a 256 -c SHA256SUMS`. The actual repository is identified
+by the full verified commit and pinned submodules; historical
+references remain separately available. Archive SHA-256:
+`ecc2c1baf32d300f4af53c8e67a54a95fecff469c6e98e6cf4640157064c10fb`.
+
+All prior R, NPZ and task-candidate references remain untouched. This
+capture creates a separately versioned **Stage 2 Linux reference** for
+the exact committed revision. It is not an instruction to overwrite a
+historical reference or to expect bitwise identity between a Linux
+and macOS build. The full R matrix exercises original-mode FUSE and
+the historical legacy executable. Differentiable-mode evidence comes
+from the focused registered tests and the additional applicable
+output-lifecycle checks, on their specific supported model tuples.
+Passing these tests does not certify the complete differentiable
+trajectory, derivatives or other unsupported combinations.
+
+The standalone capture script is provided for repeatable reference
+generation. The closeout documentation/tooling patch installs it as
+`test/regression/capture_reference.sh`; no scientific source or test
+expectations are modified. The script requires the clean commit by
+default, checks the submodule pins and tracked changes, builds Release, checks the exact
+14-test registration, saves test logs/raw results, runs the full R
+matrix and strict replay against the newly captured raw reference,
+runs the four additional focused R suites, and writes SHA-256
+manifests. The final delivered script batches the checksum inventory
+for speed, instead of invoking shasum once per file; the batched
+implementation was verified against the complete 5,302-entry serial
+inventory from the scratch reconstructed capture. All 5,308 exact-commit
+archive entries were checked after independent extraction. The script
+writes to a new external directory, never overwrites or automatically
+promotes a reference. The optional earlier reference
+must be from a compatible native toolchain. A separately built
+pinned legacy executable is optional for a modern-only capture;
+without it the historical paired comparison is not rerun. Report
+those cases separately.
+
+Suggested native macOS reference capture, *before* copying this
+updated plan into the clean checkout:
+
+```bash
+cd ~/models/fuse
+git rev-parse HEAD
+git status --short --branch
+git submodule status --recursive
+mkdir -p "$HOME/data/fuse/regression/reference"
+bash ~/Downloads/FUSE_stage2_capture_reference.sh \
+  "$HOME/data/fuse/regression/reference/stage2-mac-83754f9"
+```
+
+Use the existing working compiler/NetCDF/R environment and append the
+same CMake discovery arguments as the verified local build if needed.
+If available, set `FUSE_LEGACY` to the clean pinned legacy checkout with
+a prebuilt executable, and `FUSE_PRIOR_REFERENCE` to a compatible
+native R reference containing `cases.json` and `status.csv`.
+Do not compare a macOS run strictly to the Linux capture. If the plan
+has already been committed, use a clean detached worktree at
+`83754f9` with the pinned submodules to reproduce the exact reference.
+The script ignores untracked files, records them in provenance and
+uses committed fixtures in regression runs; do not add generated
+hydrofabric files as part of the closeout commit. On success review
+`reference/ctest.log`, `reference/full/status.csv`,
+`reference/full-repeat/status.csv`, `reference/full-report/`,
+`reference/extra/*.log` and the SHA-256 integrity report.
+
+### Audit disposition at closeout
+
+This is a disposition of the existing audit findings (F01–F23), not
+an assertion that the original audit has been superseded. Keep the
+audit itself unchanged as the historical scientific and software
+assessment. In the table, "addressed" is limited to the exercised
+supported configurations and the correction indicated.
+
+| Finding | Disposition at Stage 2 closeout |
+|---|---|
+| F01 pathway selector | Addressed 2.1 and 2.10a; explicit validated TOML selection and solver controls. |
+| F02 no-snow effective rainfall | Addressed 2.2b for supported differentiable rainfall correction and soil transfer; not an expansion of the allowed model structures. |
+| F03 canopy carry/output | Open inherited original-mode issue; original behavior preserved. Canopy is not supported in differentiable mode. No new canopy law or unapproved fix. |
+| F04 hillslope delay history | Addressed 2.8a/b for independent evaluations and per-local-land-unit histories, including masks, cell order and chunks. |
+| F05 implicit convergence/fallback | **Open, critical**: accepted residual, consistent state and flux, and failure/rollback are not certified. Next differentiable solver design gate. |
+| F06 ARNO endpoint/root feasibility | **Open, critical**: saturated-area domain, full-store spill and feasible endpoint law remain a scientific/numerical design decision. |
+| F07 adaptive Euler low estimate | Owner-deferred with 2.5b, original behavior retained; differentiable path has fixed implicit Euler restrictions. |
+| F08 threshold equality | Addressed 2.2a in modern original path; retain historical v1 XFAIL (45 mm lost at equality). |
+| F09 objective metrics | Addressed 2.6 in the modern shared path, including transforms, masks and invalid scores; pinned legacy unchanged. |
+| F10 Jacobian and full sensitivities | Open; incomplete state/parameter/routed objective derivatives. |
+| F11 snow derivatives | Open; parameter order, carry and metadata of derivative results not certified. F22 validation is not derivative support. |
+| F12 smoother/percolation derivative chain | Open; future discrete tangent verification. |
+| F13 clamp of unlimited water | Open; distinguish physical capacities and numerical regularization/fallback. The inherited storage-floor behavior remains owner-deferred (2.7). |
+| F14 SCE pointer lifetime | Addressed 2.9 in modern synchronous SCE callbacks, including sequential fits; not a concurrency guarantee. |
+| F15 MPI metrics/reductions | Open; no certification of multi-rank objective or SCE behavior. |
+| F16 network routing evaluation state | Open; existing network/chunk cases do not establish complete reset, remapping or distributed trial correctness. |
+| F17 retained routing length | Addressed horizon bound and error forwarding in 2.8c. Gamma equations, normalization and probability thresholds unchanged. Tail diagnostics not added. |
+| F18 negative-deficit fractional powers | Open for potentially unsupported or inherited structures; no behavior change authorized. |
+| F19 nonconservative toy projection | Open design finding; do not transfer the toy projection into production as a fix. |
+| F20 model-instance isolation | Open; shared global data and thread-safety limitations persist despite scoped routing and SCE fixes. |
+| F21 gamma/Weibull alternative | Optional future scientific hypothesis; original gamma law preserved. |
+| F22 snow area tolerance | Addressed 2.10: existing differentiable tolerance enforced at setup, legacy common reader unchanged. |
+| F23 adaptive step history | Open inherited original-mode concern, related to owner-deferred 2.5a/b; no claim of adaptive multi-cell equivalence. |
+
+Original solver diagnostic counts and storage-floor mass-balance
+defects remain documented; do not mistake stable numerical regression
+outputs for physically correct results. In particular the existing
+analysis's "code_convention_KGE" value denotes the *historical*
+normalization convention, not the corrected modern KGE (2.6).
+The modern focused objective-metric tests supply the independent
+verification of corrected arithmetic.
+
+### Closeout decision and next recommended stage
+
+**Task 2.11 is complete.** The scoped Stage 2 corrections and
+forward-regression milestone meet the owner-agreed acceptance gates:
+14/14 CTest tests on Linux and owner-reported macOS, strict paired
+Linux reference and replay with the original XFAIL retained, 26/26
+extra output checks, and exact raw regression parity. The exact-
+revision Linux reference is captured and integrity verified as a
+separate version; retain historical references and use the new
+archive as the Stage 2 reference after owner review. A separate
+native macOS raw reference is optional; the macOS CTest gate has
+already passed. This closeout is not a claim that all audit P0
+findings are resolved, or that the differentiable solver is ready
+for end-to-end gradients.
+
+Before pursuing gradients or changing integrators:
+
+1. Synchronize reviewed design revision 0.2 with Git as a separate,
+   explicitly reviewed documentation change (Git still has revision
+   0.1; the prior audit commit did not update the specification).
+2. Define the agreed conservative differentiable forward equations,
+   state domains, endpoint behavior, accepted-solution criteria,
+   residual and flux consistency, and failure/rollback tests (F05,
+   F06, F13). Start with the minimal supported two-store configuration;
+   distinguish scientific changes from numerical implementation.
+   Preserve original FUSE and its test references.
+3. Review the separately preserved SUNDIALS audit on its own branch.
+   Evaluate integration options against these same scientific and
+   acceptance criteria, without automatically importing that audit or
+   CENTURY preprocessing into the Stage 2 branch. Establish stable
+   forward trajectories and mass-balance checks before sensitivity
+   certification.
+4. Subsequently verify the first discrete tangents, snow and delay
+   sensitivities and eventually objective gradients with independent
+   directional tests. Do not claim arbitrary tuple, MPI, thread-safe,
+   canopy or end-to-end gradient support from Stage 2.
+
+No assistant commit, push, history rewrite or upstream modification
+was performed during Task 2.11. Final plan/closeout documentation
+should be committed by the owner to the fork only; no generated
+regression output belongs in that source commit.
