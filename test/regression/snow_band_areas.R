@@ -107,7 +107,7 @@ run <- function(id,w=weights(),mode=1L,snow=TRUE,grid=FALSE,prec="double",
   write.csv(data.frame(cell=seq_len(n),sum=sums,active=seq_len(n)%in%active),
             "input_sums.csv",row.names=FALSE)
   a <- lines(ctl); i <- grep("^variables =",a); j <- min(which(a=="]" & seq_along(a)>i))
-  vars <- c(fields,if(snow)c("swe_z","swe_tot"))
+  vars <- c(fields,"swe_z","swe_tot",band_rates)
   a <- c(a[seq_len(i)],paste0('  "',vars,'"',c(rep(",",length(vars)-1),"")),a[j:length(a)])
   a <- sub("^date_start_(sim|eval)[[:space:]]*=.*",'date_start_\\1 = "1987-01-01"',a)
   a <- sub("^date_end_(sim|eval)[[:space:]]*=.*",'date_end_\\1 = "1987-01-25"',a)
@@ -164,18 +164,25 @@ run <- function(id,w=weights(),mode=1L,snow=TRUE,grid=FALSE,prec="double",
   if(snow) {
     # Flat elevations: corrected precipitation is exactly the band-area sum
     # times rainfall (unit multiplier), before soil physics. No normalization.
-    # Outputs store beginning-of-interval SWE; the final end state is omitted.
+    # Outputs store end-of-interval SWE; initial state is omitted.
     sw <- array(a$swe_z,c(n,nb,nt))
     swe <- matrix(a$swe_tot,n,nt)
     want <- matrix(0,n,nt)
     for(k in active) want[k,] <- colSums(matrix(sw[k,,],nb,nt)*w[k,])
-    led <- p[active,-nt,drop=FALSE]*sums[active]-eff[active,-nt,drop=FALSE]-
+    led <- p[active,-1L,drop=FALSE]*sums[active]-eff[active,-1L,drop=FALSE]-
            (swe[active,-1L,drop=FALSE]-swe[active,-nt,drop=FALSE])
     e <- max(abs(want[active,]-swe[active,])); r <- max(abs(led))
     ledgers[[id]] <<- data.frame(case=id,weighted_swe_error_mm=e,max_snow_residual_mm=r)
     stopifnot(all(swe[active,]>=0),max(swe[active,])>0,
               e<1e-4,r<1e-4)
-  } else stopifnot(exact(as.numeric(eff[active,]),as.numeric(p[active,])))
+  } else {
+    stopifnot(exact(as.numeric(eff[active,]),as.numeric(p[active,])))
+    for(k in c("swe_z","swe_tot",band_rates)) {
+      z <- matrix(a[[k]],nrow=n)
+      stopifnot(all(z[active,]==0))
+      if(n==4L) stopifnot(all(z[4,]==-9999))
+    }
+  }
   list(output=a,parameters=par,file=parfile)
 }
 # Valid near-boundary inputs, full and chunked, both layouts. Masked

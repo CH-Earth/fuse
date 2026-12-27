@@ -118,6 +118,8 @@ simulate <- function(w,exe,cfg,legacy) {
     stopifnot(x$ppt[21]==45,all(x$swe_tot==0))
     if (legacy) stopifnot(all(x$eff_ppt==0)) else stopifnot(identical(x$ppt,x$eff_ppt))
   }
+  timing <- if(legacy) "start_of_interval" else with_nc(f,nc_state_timing)
+  writeLines(timing,"state_timing.txt")
   saveRDS(x,"daily.rds")
   unlink(f)
   NULL
@@ -154,6 +156,24 @@ compare_run <- function(w,baseline,exact,phase_fix=FALSE,equivalent=NULL,chunk_o
   pa <- read_params(w)
   pb <- read_params(baseline)
   if (!setequal(names(a),names(b)) || !setequal(names(pa),names(pb))) stop("Variable inventory changed")
+  # Align only state variables at identical physical boundaries. The
+  # initial and final unmatched boundary cannot be compared to an N-record
+  # historical archive; all interval fluxes and parameters remain strict.
+  ta <- read_state_timing(w); tb <- read_state_timing(baseline)
+  if(ta!=tb) {
+    stopifnot(identical(a$time,b$time,num.eq=FALSE))
+    ix <- state_overlap(length(a$time),ta,tb)
+    shifted <- intersect(state_outputs,names(a))
+    for(k in shifted) {
+      stopifnot(length(a[[k]])==length(a$time),length(b[[k]])==length(b$time))
+      a[[k]] <- a[[k]][ix$a]; b[[k]] <- b[[k]][ix$b]
+    }
+    write.csv(data.frame(variable=shifted,candidate_timing=ta,reference_timing=tb,
+                         compared_records=length(ix$a),
+                         candidate_first=min(ix$a),candidate_last=max(ix$a),
+                         reference_first=min(ix$b),reference_last=max(ix$b)),
+              path(w,"state_alignment.csv"),row.names=FALSE)
+  }
   # A historical phase-loss baseline is deliberately retained. Only the
   # corrected modern phase fixture may differ, and only downstream of the
   # event. Inputs, physical parameters, time axis, and pre-event hydrology

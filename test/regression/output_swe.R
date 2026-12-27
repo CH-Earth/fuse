@@ -17,7 +17,7 @@ run <- function(id,cfg,mode=0L,nosnow=FALSE) {
   prepare(cfg,FALSE); ctl <- configure(cfg,FALSE)
   a <- lines(ctl)
   # Request both variables, not just a derived quantity from a different run.
-  a <- sub('"swe_z"','"swe_tot",\n  "swe_z"',a,fixed=TRUE)
+  a <- sub('"swe_z"','"swe_tot",\n  "swe_z",\n  "snwacml_z",\n  "snwmelt_z"',a,fixed=TRUE)
   writeLines(a,ctl)
   set_physics_mode(ctl,mode)
   status <- system2(exe,c("-d",basin,"-c",ctl,"-m","def"),stdout="log",stderr="log",timeout=120)
@@ -27,16 +27,17 @@ run <- function(id,cfg,mode=0L,nosnow=FALSE) {
     stopifnot(identical(vapply(d$var$swe_tot$dim,function(x)x$name,""),c("x","y","time")),
               identical(vapply(d$var$swe_z$dim,function(x)x$name,""),c("x","y","band","time")),
               d$var$swe_tot$units=="mm",d$var$swe_z$units=="mm",
+              nc_state_timing(d)=="end_of_interval",
               identical(getvar(d,"time"),times(cfg)),
               identical(getvar(d,"time_bnds"),as.numeric(rbind(times(cfg)-.5,times(cfg)+.5))))
     direct <- getvar(d,"swe_tot"); band <- matrix(getvar(d,"swe_z"),nrow=length(af))
-    list(time=getvar(d,"time"),direct=direct,band=band,weighted=as.numeric(crossprod(af,band)))
+    list(time=getvar(d,"time"),direct=direct,band=band,weighted=as.numeric(crossprod(af,band)),
+         accumulation=getvar(d,"snwacml_z"),melt=getvar(d,"snwmelt_z"))
   })
-  stopifnot(all(is.finite(a$direct)),all(a$direct>=0),a$direct[1]==0)
-  # No-snow bands are not a supported physical snow output; the direct
-  # basin snow state is nevertheless well-defined as zero.
+  stopifnot(all(is.finite(a$direct)),all(a$direct>=0))
+  # Disabled snow has zero basin and band output, not undefined memory.
   if(nosnow) {
-    stopifnot(all(a$direct==0))
+    stopifnot(all(a$direct==0),all(a$band==0),all(a$accumulation==0),all(a$melt==0))
     err <- 0
   } else {
     stopifnot(all(is.finite(a$band)),all(a$band>=0),max(a$direct)>1,

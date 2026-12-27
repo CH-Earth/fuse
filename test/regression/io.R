@@ -58,6 +58,48 @@ daily <- function(dir) {
   setNames(lapply(path(tmp,entries),read_npy),sub("[.]npy$","",entries))
 }
 
+# Temporal semantics of the exported daily.rds state series. Historical
+# R/NPZ reference directories have no sidecar and use beginning-of-interval
+# states. Never guess timing from correlations or numerical values.
+state_outputs <- c("tens_1","tens_1a","tens_1b","free_1","watr_1","tens_2",
+                   "free_2","free_2a","free_2b","watr_2","swe_tot","swe_z")
+band_rates <- c("snwacml_z","snwmelt_z")
+read_state_timing <- function(dir) {
+  f <- path(dir,"state_timing.txt")
+  x <- if(file.exists(f)) lines(f) else "start_of_interval"
+  if(length(x)!=1L || !x %in% c("start_of_interval","end_of_interval"))
+    stop("Unknown state timing in ",dir)
+  x
+}
+nc_state_timing <- function(d) {
+  keys <- intersect(state_outputs,names(d$var))
+  stopifnot(length(keys)>0L)
+  att <- lapply(keys,function(k) ncatt_get(d,k,"time_sampling"))
+  present <- vapply(att,function(x) x$hasatt,logical(1))
+  if(!any(present)) return("start_of_interval")
+  if(!all(present) || !all(vapply(att,function(x) identical(x$value,"end_of_interval"),logical(1))))
+    stop("Inconsistent state time_sampling metadata")
+  "end_of_interval"
+}
+# Return matching physical boundary samples for two equal-length daily
+# trajectories (n records, n+1 possible state boundaries).
+state_overlap <- function(n,a,b) {
+  stopifnot(n>=1L,a %in% c("start_of_interval","end_of_interval"),
+            b %in% c("start_of_interval","end_of_interval"))
+  ia <- seq_len(n); ib <- ia
+  if(a!=b) {
+    if(n<2L) stop("No shared storage boundary")
+    if(a=="end_of_interval") { ia <- head(ia,-1L); ib <- tail(ib,-1L) }
+    else { ia <- tail(ia,-1L); ib <- head(ib,-1L) }
+  }
+  list(a=ia,b=ib)
+}
+# Flux record corresponding to each consecutive storage difference.
+balance_records <- function(n,timing) {
+  stopifnot(n>=2L,timing %in% c("start_of_interval","end_of_interval"))
+  if(timing=="end_of_interval") seq.int(2L,n) else seq_len(n-1L)
+}
+
 basin <- "CAN_05BB001"
 elev <- paste0(basin, "_elev_bands.nc")
 fields <- words("ppt temp pet q_obs watr_1 watr_2 tens_1 tens_1a tens_1b free_1 tens_2 free_2 free_2a free_2b eff_ppt satarea evap_1 evap_2 qsurf qintf_1 qperc_12 qbase_2 qbase_2a qbase_2b oflow_1 oflow_2 q_instnt q_routed num_funcs numjacobian sub_accept sub_reject sub_noconv max_iterns")

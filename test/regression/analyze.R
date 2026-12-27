@@ -33,7 +33,7 @@ for (k in names(cases)) {
   if (!is.null(cfg$chunk) && !file.exists(path(run,"modern",k,"daily.rds"))) next
   if (isTRUE(cfg$direct) && !file.exists(path(run,"modern",k,"daily.rds"))) next
   versions <- if (isTRUE(cfg$modern)) "modern" else labels
-  runs <- params <- list()
+  runs <- params <- timings <- list()
   for (label in versions) {
     w <- path(run,label,k)
     d <- runs[[label]] <- daily(w)
@@ -41,10 +41,12 @@ for (k in names(cases)) {
     q <- d$q_instnt
     et <- d$evap_1+d$evap_2
     soil <- d$watr_1+d$watr_2
-    residual <- head(d$eff_ppt-et-q,-1)-diff(soil)
-    add("water",case=k,version=label,intervals=length(residual),soil_net_mm=sum(residual),
+    timing <- timings[[label]] <- read_state_timing(w)
+    ix <- balance_records(length(soil),timing)
+    residual <- (d$eff_ppt-et-q)[ix]-diff(soil)
+    add("water",case=k,version=label,state_timing=timing,first_record=min(ix),last_record=max(ix),intervals=length(residual),soil_net_mm=sum(residual),
         soil_max_mm=max(abs(residual)),min_upper=min(d$watr_1),min_lower=min(d$watr_2),
-        runoff_mm=sum(q),routed_mm=sum(d$q_routed),ET_mm=sum(et),
+        runoff_mm=sum(q[ix]),routed_mm=sum(d$q_routed[ix]),ET_mm=sum(et[ix]),
         KGE_eval=if (isTRUE(cfg$real)) par$kge else NA,
         as.data.frame(par[words("mean_nfuncs mean_njacob mean_accept mean_reject mean_noconv maxnum_iter")]))
     if (!grepl("gr5h_intrc",cfg$tuple)) {
@@ -52,12 +54,12 @@ for (k in names(cases)) {
       factor <- if (isTRUE(cfg$phase) || grepl("no_snowmod",cfg$tuple)) 1 else
         sum(band$af*ifelse(dz>0,1+dz,1/(1-dz)))
       snow <- if (is.null(d$swe_tot)) 0 else d$swe_tot
-      z <- head(factor*d$ppt-et-q,-1)-diff(soil+snow)
-      add("land",case=k,version=label,intervals=length(z),residual_mm=sum(z),
-          max_abs_mm=max(abs(z)),day_of_max=which.max(abs(z)))
+      z <- (factor*d$ppt-et-q)[ix]-diff(soil+snow)
+      add("land",case=k,version=label,state_timing=timing,first_record=min(ix),last_record=max(ix),intervals=length(z),residual_mm=sum(z),
+          max_abs_mm=max(abs(z)),day_of_max=ix[which.max(abs(z))])
     }
     if (isTRUE(cfg$pulse) || isTRUE(cfg$phase)) {
-      received <- d$eff_ppt[21]+if (isTRUE(cfg$phase)) diff(d$swe_tot)[21] else 0
+      received <- d$eff_ppt[21]+if (isTRUE(cfg$phase)) diff(d$swe_tot)[match(21L,ix)] else 0
       add("physical",case=k,version=label,input_mm=d$ppt[21],received_mm=received,
           status=if (received==45) "PASS" else "FAIL")
       # Preserve analysis of historical archives (zero at phase equality)
@@ -119,8 +121,13 @@ for (k in names(cases)) {
   }
   for (v in c(states(cfg),flux,"satarea")) {
     total <- function(x) if (v %in% flux) sum(x) else if (v=="satarea") NA else tail(x,1)-x[1]
-    add("paired",case=k,variable=v,stats(a[[v]],b[[v]]),
-        modern_mm=total(a[[v]]),legacy_mm=total(b[[v]]))
+    ix <- if(v %in% state_outputs) {
+      state_overlap(length(a$time),timings$modern,timings$legacy)
+    } else list(a=seq_along(a$time),b=seq_along(b$time))
+    av <- a[[v]][ix$a]; bv <- b[[v]][ix$b]
+    add("paired",case=k,variable=v,stats(av,bv),
+        modern_first=min(ix$a),legacy_first=min(ix$b),
+        modern_mm=total(av),legacy_mm=total(bv))
   }
   peak <- which.max(a$q_instnt)
   windows <- if (isTRUE(cfg$real)) list(peak=max(1,peak-5):min(length(a$time),peak+10)) else

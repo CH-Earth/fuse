@@ -98,7 +98,7 @@ plot(as.Date(a$time, origin="1950-01-01"), a$q_routed, type="l",
 # For new runs, readRDS(file.path(run, "modern", "anchor", "daily.rds"))
 ```
 
-analyze.R RUN [NEW_REPORT_DIRECTORY] creates a separate report, defaulting to RUN-report. It works with both modern-only and paired runs, including the archived Linux directory. It writes diagnostics.pdf, checks.json and applicable CSV tables. Water and land budgets use beginning-of-day stores, hence omit the final flux. Land balance uses the Stage 1 precipitation gradient 1.732 per km. The canopy case lacks all necessary canopy outputs and is excluded from the land budget. The independent gamma check uses the Stage 1 delay of 1.823 days. The field KGE check uses records 731–4413. Revise these diagnostics if adding cases with different timing, gradient or delay. Synthetic observation scores have no physical interpretation.
+analyze.R RUN [NEW_REPORT_DIRECTORY] creates a separate report, defaulting to RUN-report. It works with both modern-only and paired runs, including the archived Linux directory. It writes diagnostics.pdf, checks.json and applicable CSV tables. Water and land budgets use the recorded state timing: historical beginning-of-interval stores omit the final flux and WB1 end-of-interval stores omit the first flux. The report identifies the first and last balanced record. Land balance uses the Stage 1 precipitation gradient 1.732 per km. The canopy case lacks all necessary canopy outputs and is excluded from the land budget. The independent gamma check uses the Stage 1 delay of 1.823 days. The field KGE check uses records 731–4413. Revise these diagnostics if adding cases with different timing, gradient or delay. Synthetic observation scores have no physical interpretation.
 
 The full report includes event totals, paired state and flux comparisons, parameter correspondence, time-step refinement and physical checks. The modern phase test should deliver exactly 45 mm as rain; the untouched legacy executable and historical archives demonstrate the 45 mm loss. The no-snow pulse should deliver all 45 mm. The report checks bypass identities, matched inputs, shared parameter exports and monotone Euler convergence. The runner and report deliberately distinguish reproduced defects from scientific acceptance.
 
@@ -182,7 +182,7 @@ Rscript test/regression/physics_mode.R "$FUSE_REG/runs/physics_mode_$(date +%Y%m
 
 The new independent ledger checks unit and non-unit rain multipliers, dry
 conditions with positive PET, and the existing smooth snow partition,
-accumulation and melt on flat bands. Beginning-of-day soil storage changes,
+accumulation and melt on flat bands. End-of-day soil storage changes,
 ET and generated runoff are checked against effective precipitation.
 For these particular float32 output fixtures the ledger tolerance is
 1e-4 mm; this is not a general solver-convergence or gradient guarantee.
@@ -195,9 +195,9 @@ the earlier original baseline; do not overwrite it.
 
 Request `swe_tot` for basin snow water equivalent (mm, x/y/time), or
 `swe_z` for elevation-band SWE (mm, x/y/band/time), or both. Both states
-represent the beginning of the model time interval. Basin SWE is initialized
+represented the beginning of the model time interval at Stage 2.3a; WB1 now exports the end of each interval. Basin SWE is initialized
 to zero, including in no-snow configurations. Existing snow equations and
-band output are not changed. No-snow band values are not a snow-model output.
+band output were not changed at Stage 2.3a. WB1 exports zero for inactive snow bands on active cells.
 
 ```bash
 Rscript test/regression/output_swe.R "$FUSE_REG/runs/direct_swe_$(date +%Y%m%d_%H%M%S)"
@@ -285,7 +285,7 @@ ctest --test-dir cmake-build -R '^time_windows$' --output-on-failure
 ```
 
 The targeted test creates independent NetCDF axes and checks forcing
-membership, output midpoints and bounds, beginning-of-interval states,
+membership, output midpoints and bounds, end-of-interval states,
 complete observation intervals and independently calculated RMSE. It
 covers daily and subdaily boundaries, different reference units, leap
 and year transitions, one-interval runs, both physics modes, chunking,
@@ -450,3 +450,42 @@ and is separate from this CTest.
 
 This is a tolerance/lifecycle correction only, not comprehensive
 individual-area/elevation validation or a snow physics change.
+
+## WB1: end-of-interval state and band rate output
+
+The output-only change uses buffer indices `2:numtim+1` for soil stores,
+basin/band SWE and band snowfall/melt. Land fluxes and runoff retain their
+existing indices. Time coordinates and bounds do not change. The initial
+state is omitted and the final state is included. Inactive snow bands
+are zero in active cells; masked cells are filled.
+
+New run directories contain `state_timing.txt` extracted from NetCDF
+`time_sampling` metadata. Historical references without the sidecar are
+interpreted as start-of-interval (the known legacy convention). Cross-
+convention comparisons align only state variables on the N-1 common
+boundaries, write `state_alignment.csv`, and still compare all N interval
+records of forcing, land fluxes, runoff and observation data. No numerical
+tolerance is introduced by this alignment. The initial/final unmatched
+states are not claimed equal by the archived comparison.
+
+Preserve the pre-WB1 binary before rebuilding (CMake writes every serial
+build to the shared source-tree `bin/fuse.exe`; separate build directories
+do not preserve separate executables).
+
+The focused test supplies snow on the first and last interval, independently
+checks band SWE conservation with the known initial zero SWE, verifies the
+metadata and compares unchunked/1/7/31-interval chunks. With an executable
+built immediately before WB1, it additionally requires exact parity for
+all unshifted NetCDF arrays and parameter/statistic arrays. The old
+trajectory extended by a single interval supplies **all** N corrected
+state and band-flux records, including the otherwise unavailable last one.
+
+```bash
+Rscript test/regression/output_timing.R "$FUSE_REG/runs/wb1_timing_$(date +%Y%m%d_%H%M%S)" \
+    --exe "$PWD/bin/fuse.exe" --before "$PWD/bin/fuse_pre_wb1.exe"
+```
+
+Retain the existing reference directories and use `run.R --reference`
+for same-platform regression comparisons. Older no-snow band values
+were undefined and are not physical evidence; use the direct SWE test
+to verify zero storage in no-snow configurations.

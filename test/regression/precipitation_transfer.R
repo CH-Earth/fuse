@@ -54,28 +54,28 @@ run <- function(id, mult=1, snow=FALSE, dry=FALSE) {
     all(vapply(a,function(v) all(is.finite(v)),logical(1))))
   store <- a$watr_1+a$watr_2
   et <- a$evap_1+a$evap_2
-  snow_res <- head(p*mult-a$eff_ppt,-1)-diff(a$swe)
-  soil_res <- head(a$eff_ppt-et-a$q_instnt,-1)-diff(store)
-  write.csv(data.frame(day=1:179,ppt=head(p,-1),pet=head(pet,-1),eff=head(a$eff_ppt,-1),
-    snow_delta=diff(a$swe),soil_delta=diff(store),et=head(et,-1),q=head(a$q_instnt,-1),
+  snow_res <- tail(p*mult-a$eff_ppt,-1)-diff(a$swe)
+  soil_res <- tail(a$eff_ppt-et-a$q_instnt,-1)-diff(store)
+  write.csv(data.frame(day=2:180,ppt=tail(p,-1),pet=tail(pet,-1),eff=tail(a$eff_ppt,-1),
+    snow_delta=diff(a$swe),soil_delta=diff(store),et=tail(et,-1),q=tail(a$q_instnt,-1),
     precipitation_residual=snow_res,soil_residual=soil_res),"ledger.csv",row.names=FALSE)
   saveRDS(a,"daily.rds")
-  # Beginning-of-day soil stores: two float32 stores per endpoint,
+  # End-of-day soil stores: two float32 stores per endpoint,
   # plus daily runoff and ET. For these small synthetic fixtures 1e-4 mm
   # covers the output quantization; it is not a general solver tolerance.
   stopifnot(max(abs(soil_res))<tol)
   if(snow) {
     stopifnot(abs(a$eff_ppt[21]-45*mult/2)<tol,
-      abs(a$swe[22]-45*mult/2)<tol,a$swe[26]>a$swe[25],
+      abs(a$swe[21]-45*mult/2)<tol,a$swe[25]>a$swe[24],
       max(abs(snow_res))<tol,abs(a$swe[180])<tol)
   } else {
     stopifnot(max(abs(a$eff_ppt-p*mult))<tol)
-    if(dry) stopifnot(sum(a$eff_ppt)==0,sum(et[21:30])>0,store[31]<store[21])
-    else stopifnot(store[22]>store[21],a$q_instnt[21]>0)
+    if(dry) stopifnot(sum(a$eff_ppt)==0,sum(et[21:30])>0,store[30]<store[20])
+    else stopifnot(store[21]>store[20],a$q_instnt[21]>0)
   }
   data.frame(test=id,status="PASS",input_mm=sum(p*mult),effective_mm=sum(a$eff_ppt),
-      day21_store_change=diff(store)[21],day21_runoff=a$q_instnt[21],
-      max_precip_residual=max(abs(snow_res)),max_soil_residual=max(abs(soil_res)),day21_soil_residual=soil_res[21],detail="")
+      day21_store_change=diff(store)[20],day21_runoff=a$q_instnt[21],
+      max_precip_residual=max(abs(snow_res)),max_soil_residual=max(abs(soil_res)),day21_soil_residual=soil_res[20],detail="")
 }
 for(id in c("unit","multiplier","dry_pet","smooth_snow")) {
   rows[[id]] <- tryCatch(run(id,mult=if(id=="multiplier"||id=="smooth_snow") 1.001 else 1,

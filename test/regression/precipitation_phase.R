@@ -64,18 +64,18 @@ test <- function(id, mixed=FALSE, additive=FALSE) {
   swe_delta <- a$swe[,-1,drop=FALSE]-a$swe[,-ncol(a$swe),drop=FALSE]
   target_p <- as.numeric(crossprod(bands$af,adj))
   snow_delta <- as.numeric(crossprod(bands$af,swe_delta))
-  ledger <- target_p[-length(target_p)]-head(a$eff,-1)-snow_delta
+  ledger <- target_p[-1]-tail(a$eff,-1)-snow_delta
   no_melt <- 21:25
   expected_rain <- as.numeric(crossprod(bands$af,rain))
   active <- bands$af>0
-  write.csv(data.frame(day=seq_along(ledger),temp= head(temp,-1),raw_p= head(p,-1),
-      corrected_p=head(target_p,-1),expected_rain=head(expected_rain,-1),
-      eff=head(a$eff,-1),snow_delta=snow_delta,residual=ledger), "ledger.csv",row.names=FALSE)
+  write.csv(data.frame(day=seq_along(ledger)+1L,temp= tail(temp,-1),raw_p= tail(p,-1),
+      corrected_p=tail(target_p,-1),expected_rain=tail(expected_rain,-1),
+      eff=tail(a$eff,-1),snow_delta=snow_delta,residual=ledger), "ledger.csv",row.names=FALSE)
   saveRDS(a,"daily.rds")
   stopifnot(max(abs(ledger))<tol,
-    max(abs(swe_delta[active,no_melt,drop=FALSE]-snow[active,no_melt,drop=FALSE]))<tol,
+    max(abs(swe_delta[active,no_melt-1L,drop=FALSE]-snow[active,no_melt,drop=FALSE]))<tol,
     max(abs(a$eff[no_melt]-expected_rain[no_melt]))<tol,
-    all(a$swe[active,26]>0 | rowSums(snow[active,no_melt,drop=FALSE])==0),
+    all(a$swe[active,25]>0 | rowSums(snow[active,no_melt,drop=FALSE])==0),
     a$eff[26]>expected_rain[26],max(a$swe[active,180])<tol)
   data.frame(test=id,status="PASS",max_ledger_mm=max(abs(ledger)),expected_input_mm=sum(target_p),effective_mm=sum(a$eff),detail="")
 }

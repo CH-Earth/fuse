@@ -113,7 +113,7 @@ pulse <- try_test("differentiable_pulse",run("differentiable_pulse",cases$pulse,
 try_test("differentiable_rain_transfer", {
   stopifnot(!is.null(pulse),sum(pulse$vals$ppt)==45,
             identical(pulse$vals$ppt,pulse$vals$eff_ppt),
-            pulse$vals$watr_1[22]>pulse$vals$watr_1[21],
+            pulse$vals$watr_1[22]>pulse$vals$watr_1[20],
             pulse$vals$q_instnt[21]>0)
   record("differentiable_rain_transfer","PASS","45 mm rainfall delivered to effective precipitation, soil and runoff")
 })

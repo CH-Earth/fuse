@@ -184,10 +184,9 @@ for(id in c("daily_late_eval","daily_chunk")) {
   stopifnot(identical(a,b,num.eq=FALSE))
 }
 
-# Two runs with different first forcing records nevertheless start from
-# identical initial stores; the next row must respond to the first interval.
+# Different first forcing records act on identical initial stores. The
+# first output now represents the result of that first interval.
 a <- readRDS(path(out,"daily_full","arrays.rds"))
 b <- readRDS(path(out,"daily_interior","arrays.rds"))
-stopifnot(a$ppt[1]!=b$ppt[1],identical(a$watr_1[1],b$watr_1[1],num.eq=FALSE),
-          identical(a$watr_2[1],b$watr_2[1],num.eq=FALSE),
-          a$watr_1[2]!=b$watr_1[2] || a$watr_2[2]!=b$watr_2[2])
+stopifnot(a$ppt[1]!=b$ppt[1],
+          a$watr_1[1]!=b$watr_1[1] || a$watr_2[1]!=b$watr_2[1])
