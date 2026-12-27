@@ -28,8 +28,7 @@ run <- function(id, mult=1, snow=FALSE, dry=FALSE) {
     p[25] <- 20; t[21] <- 1; t[25] <- -5
   }
   prepare(cfg,FALSE); ctl <- configure(cfg,FALSE)
-  numerix <- one(w,"Numerix.*[.]txt$")
-  writeLines(c(lines(numerix),"1 ! differentiable"),numerix)
+  set_physics_mode(ctl,1L)
   with_nc(elev,function(d) ncvar_put(d,"mean_elev",rep(0,d$dim$elevation_band$len)),TRUE)
   f <- one(".","_daymet_qobs_merged[.]nc$")
   with_nc(f,function(d) {

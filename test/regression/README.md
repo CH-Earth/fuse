@@ -108,22 +108,22 @@ Tested on Linux with R 4.5.0, the original binaries and Stage 1 Linux archive. A
 
 ## Stage 2.1: explicit physics selection
 
-Append an optional final record to the existing `fuse_zNumerix.txt` (after
-the 18 existing numerical settings):
+Select the pathway in the TOML `[model]` table:
 
-```text
-0      ! Physics mode (0=original; 1=differentiable)
+```toml
+physics_mode = "differentiable" # or "original" (default)
 ```
 
-Omitting it selects original physics, preserving existing 18-record files.
-Set the value to `1` only for experimental differentiable forward tests. Blank
-lines and `!` comments around this final decision are accepted. Only the
-integer tokens `0` and `1` are allowed; malformed and duplicate records fail.
-No new TOML key is needed. The CLI run mode (def, idx, opt, sce) is independent
-of the physics family. The effective selection is printed once during setup and
-written as the `physics_mode` global attribute in both NetCDF files (when created).
-Invalid selectors and unsupported differentiable combinations fail before model
-output is created, with a nonzero exit status.
+The original pathway requires its historical 18-record numerics file.
+Differentiable runs never open it, and `numerics_file` may be omitted.
+Remove the obsolete nineteenth numeric selector: it is no longer read,
+and omission of the TOML selector selects original. The current
+differentiable fixed-step solver's four controls and migration guidance
+are documented in [Numerical solution methods](../../docs/modes/numerical_methods.md).
+The CLI run mode remains independent of physics. The effective mode is
+printed once and written as the `physics_mode` global attribute in both
+NetCDF files. Invalid TOML selectors and unsupported differentiable
+combinations fail before model output is created, with nonzero status.
 
 The initial allowlist is multiplc_e, onestate_1, unlimpow_2, arno_x_vic,
 perc_w2sat, sequential, intflwnone, and no_intrcep, with fixed implicit Euler
@@ -138,9 +138,9 @@ Rscript test/regression/physics_mode.R "$FUSE_REG/runs/mode_$(date +%Y%m%d_%H%M%
 ```
 
 This uses the same fixtures and R dependencies as run.R: default and explicit
-original parity, comment/blank record handling, repeatable differentiable dispatch, rejection tests, parameter
-replay and a single SCE callback. It separately records the existing F02
-no-snow rainfall loss and SCE output-handle finalization as XFAIL. The full
+original parity, independence from absent and malformed legacy numerics,
+repeatable differentiable dispatch, TOML validation, default/custom solver
+settings and metadata, parameter replay and a single SCE callback. The full
 original-mode runner additionally requires the expected effective-mode log and
 NetCDF provenance; its case definitions remain unchanged.
 

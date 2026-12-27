@@ -19,8 +19,7 @@ run <- function(id,cfg,mode=0L,nosnow=FALSE) {
   # Request both variables, not just a derived quantity from a different run.
   a <- sub('"swe_z"','"swe_tot",\n  "swe_z"',a,fixed=TRUE)
   writeLines(a,ctl)
-  nu <- one(w,"Numerix.*[.]txt$")
-  writeLines(c(lines(nu),as.character(mode)),nu)
+  set_physics_mode(ctl,mode)
   status <- system2(exe,c("-d",basin,"-c",ctl,"-m","def"),stdout="log",stderr="log",timeout=120)
   stopifnot(status==0,any(trimws(lines("log"))=="Done"))
   af <- with_nc(elev,function(d) getvar(d,"area_frac"))

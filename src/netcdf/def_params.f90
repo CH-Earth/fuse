@@ -54,7 +54,7 @@ MODULE DEF_PARAMS_MODULE
   include 'netcdf.inc'                                  ! use netCDF libraries
   
   ! ---------------------------------------------------------------------------------------
-  CALL PARDESCRIBE()               ! get list of parameter descriptions
+  CALL PARDESCRIBE(physics_mode)   ! get list of parameter descriptions
   ! ---------------------------------------------------------------------------------------
   
   PRINT *, 'Define NetCDF output files - parameter variables = ', TRIM(FNAME_NETCDF_PARA)

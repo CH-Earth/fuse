@@ -86,7 +86,8 @@ run <- function(id,e=daily_edges,oe=e,sim=c(1,length(e)),ev=sim,
   if(id=="daily_full") a <- sub(' 00:00:00"$','"',a)
   if(id=="minute_reference") a <- sub('([0-9]{4}-[0-9]{2}-[0-9]{2}) ([0-9]{2}:)','\\1T\\2',a)
   writeLines(a,ctl)
-  nu <- one(".","Numerix.*[.]txt$"); writeLines(c(lines(nu),as.character(mode)),nu)
+  set_physics_mode(ctl,mode)
+  if(mode==1L) cat("\n[differentiable_solver]\nmax_timestep_minutes = ",sprintf("%.17e",cfg$minutes),"\n",file=ctl,append=TRUE,sep="")
   st <- system2(exe,c("-d",basin,"-c",ctl,"-m","def"),stdout="log",stderr="log",timeout=120)
   log <- lines("log")
   if(!is.null(reject)) {

@@ -1,6 +1,6 @@
 # Differentiable FUSE v2 — Stage 2: forward-model correctness
 
-**26 December 2026 · Task 2.10 validation checkpoint (type-only module correction)**
+**27 December 2026 · Task 2.10a validation checkpoint (macOS and metadata placement correction)**
 
 Status: Stage 1 and Tasks 2.1–2.4a and 2.6 are complete. Task 2.6 was
 committed and pushed by the repository owner to the fork at
@@ -26,9 +26,14 @@ existing differentiable snow area-sum rule during model setup rather
 than during integration. Linux Release and owner-reported macOS
 verification passed (14/14 registered CTest tests on each platform),
 with the Linux focused bounds-checked Debug test also passing.
-The owner validated the final type-only module correction on macOS;
-Task 2.10 is ready for the owner to commit. No commit or push has
-been performed by the assistant.
+The owner validated the final type-only module correction on macOS and
+reports committing and pushing Task 2.10 to the fork. Before closeout,
+Task 2.10a separates physics-mode selection and differentiable solver
+settings from the legacy numerical configuration. The final version also
+relocates pathway-specific parameter metadata to PARDESCRIBE. Linux and
+owner-reported macOS validation passed (14/14 registered CTest tests on
+each platform). Task 2.10a is ready for the owner to commit and push;
+no commit or push has been performed by the assistant.
 This note distinguishes the user's Stage 2 task numbering from the roadmap
 in design revision 0.2 (where this work is part of Stage 1, forward correctness).
 
@@ -71,6 +76,7 @@ in design revision 0.2 (where this work is part of Stage 1, forward correctness)
 | 2.8c | **Implemented; Linux and macOS verification passed:** F17 routing horizon guard; restore historical retained-length cap and clean initialization-error forwarding. | One-bin and final-bin cases, horizon exhaustion, existing minimum-mass rejection, full impulse and queue-inclusive depth balance, both physics modes and chunk parity. Unchanged thresholds, gamma normalization and routing equations. |
 | 2.9 | **Implemented; Linux and macOS verification passed:** F14 SCE callback target lifetime; add TARGET to three modern SCE driver dummies. | Sequential A/B/A context identity, mutation and cleanup; non-TARGET caller; 254 checks Release/Debug; diagnostic compile contract; unchanged actual optimizer scores, vectors, ASCII logs, and model trajectories. |
 | 2.10 | **Implemented; Linux and macOS verification passed:** F22 differentiable snow band-area validation during setup. | Existing 1e-6 active differentiable snow area-sum requirement, original reader 1e-2 unchanged, reject invalid inputs before output with nonzero status, both layouts/precisions and chunk parity, no snow equations or area normalization. |
+| 2.10a | **Implemented; Linux and macOS verification passed:** Move physics selection and differentiable solver controls to TOML; restore GETNUMERIX as the legacy-only reader. | No legacy file dependency in differentiable def/idx/opt/sce; historical original and matched differentiable trajectories unchanged; actual solver metadata; prior reference data retained. |
 | 2.11 (proposed) | Stage 2 closeout and reference capture. | Review unresolved findings and scope; preserve historical reference data. |
 | Further audit checkpoints before certifying forward foundation | F03 original canopy carry, F04 per-cell delay isolation, F14 SCE target lifetime, F22 band-area tolerance; F05/F06/F12/F13 accepted-step, ARNO and clamp issues. | Canopy pulse/dry PET, multi-cell reversed-order/masked runs, repeated in-process evaluation, band-area tests. The conservative two-store solve and endpoint law are separate scientific/numerical design stages under revision 0.2; do not conflate selection with solver correctness. |
 
@@ -84,6 +90,9 @@ because existing original numeric data agree exactly. Any new test expectation
 for experimental diff physics must be distinguished from a certified baseline.
 
 ## Task 2.1 — decision and implementation
+
+Historical record: the nineteenth numerics record described below was
+superseded by Task 2.10a; the current selector is TOML `[model] physics_mode`.
 
 Previously `model_numerix%diff_mode` was uninitialized and only read in
 `advance_one_cell`. The archived executable happened to place it in
@@ -1510,3 +1519,172 @@ The six corrected patch files plus this plan are ready for the owner's
 commit on `feature/differentiable-v2`. The type-only module and
 historical references remain unchanged. No assistant commit or push.
 Next task: 2.11, Stage 2 closeout and reference capture.
+
+
+## Task 2.10a — pathway and solver configuration separation (27 December 2026)
+
+### Owner decision and scope
+
+Physics pathway is a choice of governing equations, not a numerical method.
+The original numerical configuration and implementation should remain legacy.
+The owner explicitly required that differentiable physics have no dependency
+on GETNUMERIX. Separate this software/configuration refactor from the future
+SUNDIALS implementation and all changes to scientific equations.
+
+### Audit and implementation
+
+- Restore `src/prelim/getnumerix.f90` byte for byte to its state before
+  Stage 2.1 (`f91b3a8^`), including its original two-argument interface and
+  18 reads. SHA-256
+  `bda93f87aa4f86d5d5b49530b2d6a5d2879fc9f9434a42dcd99a11c868da7659`.
+  `setup_domain` calls it only for original physics. Nothing is written
+  to the legacy numerical decision variables to simulate its effects.
+- The TOML file owns `[model] physics_mode`: exact strings `"original"`
+  (default) and `"differentiable"`. The CLI run mode remains orthogonal.
+  The original path still requires `model.numerics_file`; differentiable
+  physics does not open or require it, even if that path is present.
+  An obsolete nineteenth record is ignored by the restored historical
+  reader, never a selector. Existing differentiable controls must migrate
+  explicitly; omission selects original.
+- The optional `[differentiable_solver]` table has four real-valued
+  controls matching the supplied historical fixture: `err_iter_func =
+  1.0e-12` (half squared residual norm), `err_iter_dx = 1.0e-12`
+  (scaled update/line-search threshold), `fracstate_min = 1.0e-8`
+  (bounds and conservative clamp), and `max_timestep_minutes = 1440.0`
+  (upper limit on forcing interval duration; not a substep control).
+  Migrate custom old records 9, 10, 12 and 18 respectively. The TOML
+  controls are finite, tolerances and maximum time positive, and the
+  fractional floor strictly between zero and one. This explicit validity
+  restriction is new for differentiable configuration; previously the
+  reader did not validate these reals. Original physics ignores these
+  solver values and uses the original numerical file.
+- Store settings in a type instance owned by run configuration; pass it
+  read-only through `physics_diff` and `implicit_solve`; pass the floor
+  explicitly to `get_bounds` and `conserve_clamp`. No stored mutable
+  data are added to a types module. The existing single full forcing
+  interval implicit Euler scheme, Newton/line search, constant 100
+  iteration limit, bounds/clamp, snow, routing, objective calculations
+  and original solver files remain unchanged. The differentiable allowlist
+  is preserved. The maximum interval guard retains the same minutes-to-days
+  conversion and comparison. The prior numerical-method/adaptive flags
+  no longer apply: the differentiable solver is intrinsically fixed Euler.
+- Model naming uses the existing constant codes 2 and 0 for differentiable
+  physics and the original numerical decisions for original physics.
+  Preserve the NetCDF parameter inventory: report the four actual solver
+  settings, the constant method/time-control codes and actual iteration
+  limit 100, not the unused historical 1000. Report the eleven irrelevant
+  legacy numerical fields with the existing -9999 fill value. Clarify
+  differentiable-only descriptions for method, residual threshold (mm²)
+  and maximum interval. Original data and metadata are unchanged.
+  Shared diagnostic counters in model_numerix remain; these are not
+  configuration loaded by GETNUMERIX. The previously deferred per-step
+  diagnostic work (2.5a) and original storage/solver findings remain deferred.
+- Both supplied modern control files explicitly declare original physics;
+  historical FUSE v1 fixture and reference outputs are untouched. The
+  strict reference comparator normalizes only the exact canonical
+  `physics_mode = "original"` in the model section; it does not suppress
+  arbitrary configuration or output changes.
+
+### Verification and limitations
+
+Before the correction, named TOML selection was rejected and deleting the
+legacy numerics file failed in GETNUMERIX. After correction, targeted tests
+cover missing, omitted, malformed and contradictory legacy files,
+obsolete records, named/default selection, invalid or duplicate TOML
+values, explicit defaults, customized controls, fixed-step bound, original
+requirements, def/idx/opt/sce without a numerics file and actual parameter
+metadata. The migrated 60-status physics-mode suite passes; the time-window
+suite also passes. Full Linux Release CTest: **14/14 passed**, 134.63 s
+(with concurrent independent checks). GNU Fortran 14.2.0, CMake 3.31.6,
+NetCDF-Fortran 4.5.4, NetCDF C 4.9.3 and R 4.5.0. The first combined
+test run overlapped the relink of the executable for the final
+metadata-label clarification; one routing and one independent metrics
+execution returned shell permission denied during the relink. Fresh
+runs using the completed executable passed; no numerical discrepancy
+or algorithm change was required.
+
+Independent old/new focused suites: all twelve passed after the clean
+metrics rerun; the custom settings migrated from the old numerical
+records yield exactly the same raw trajectory and active numerical
+settings. Comparisons: 535 raw NetCDF files, 315 RDS objects, and 15
+byte-identical SCE ASCII logs across the corresponding old/new focused
+and full paired cases. The only changed arrays were in 103 differentiable
+parameter files, restricted to the eleven inactive legacy fields (fill)
+and the actual iteration-limit field (100). All time-series, physical
+parameters, objective/statistic values and unaffected metadata arrays
+were exact. Full strict paired comparison against the preceding approved
+Linux Task 2.10 reference: 102 PASS, one unchanged historical phase-loss
+XFAIL, zero FAIL/DIFF. All 103 daily vectors and raw parameter/statistic
+arrays exact. Repeated the full strict comparison with the final metadata
+label build: again 102 PASS, one historical XFAIL; all 103 raw files and
+103 RDS objects exact. Final physics-mode and custom-control raw
+comparisons also repeated with the final executable. No historical
+reference was promoted or modified.
+
+The patch is relative to the reconstructed verified Task 2.10 tree:
+base committed revision `61c315ae670bfde30a9c67d69e62db94a2b7efd1` plus
+the previously verified Tasks 2.8a–2.10 patches, including the final
+type-module correction. The owner's actual newer fork revision could
+not be fetched because remote TLS validation failed; its hash and
+byte-for-byte contents are not independently verified. Clean patch
+check/application against the reconstructed baseline and byte comparison
+of all 31 changed files passed, as did whitespace checking accounting
+for the existing CRLF file. The plan is delivered separately to avoid
+conflicts with local documentation edits.
+
+No additional numerical solver, sensitivities, MPI, or SUNDIALS support
+is introduced. Defaults reproduce the supplied fixture, not arbitrary
+custom historical records, which require explicit migration. Retained
+shared counters and legacy metadata names do not imply that the
+differentiable solver uses the original numerical methods. The claims
+above apply to the tested configurations and Linux toolchain, not every
+possible user control or platform. See the final metadata-placement and
+macOS validation checkpoint below. No assistant commit or push.
+
+
+### Addendum — PARDESCRIBE metadata placement and final macOS validation
+(27 December 2026)
+
+The owner noted that parameter names, descriptions and units belong in
+`PARDESCRIBE`, not `DEF_PARAMS`. The small follow-up patch
+`FUSE_stage2_task2_10a_pardescribe.patch` makes this organization correction
+in exactly two files, `src/util/metaparams.f90` and
+`src/netcdf/def_params.f90`. The latter now calls
+`PARDESCRIBE(physics_mode)`; the three differentiable-specific descriptions
+and units are assigned adjacent to the corresponding entries in
+`PARDESCRIBE`. The output inventory and values, original descriptions,
+solver controls and scientific equations are unchanged.
+
+The incremental Linux Release build passed. The complete registered
+CTest suite passed **14/14** (107.26 s). Before/after comparison of the
+ten R regression suites confirmed identical parameter metadata across
+294 NetCDF parameter files (all attributes except the expected updated
+compilation timestamp), exact 282 saved RDS result objects and 11
+byte-identical SCE ASCII logs. The additional raw data comparison of
+the fast, full, physics-mode, precipitation-phase, precipitation-transfer
+and time-window suites found all 171 raw NetCDF files and their
+non-build-time attributes exactly equal. The two-file follow-up
+patch was checked and applied against the exact prior Task 2.10a
+source, with byte-for-byte destination comparison and whitespace checks
+passed. Historical reference archives stay unchanged.
+
+The owner confirmed that a reverse dry-run (`git apply --reverse --check`)
+of the follow-up patch succeeded on macOS: the relocation was already
+present; no additional application was needed. The owner then reported
+**all 14 CTest tests passed** on macOS with the final implementation
+(owner report; detailed per-test output and timing not supplied).
+
+The original storage-floor rationale is preserved: `fracstate_min` is
+a numerical regularization of admissible storage states, applied
+consistently in both differentiable bounds and conservative clamping.
+No change to this floor or to the state-constraint algorithm was made.
+Reconsidering the floor with future solver and SUNDIALS design is
+separate work.
+
+**Final Task 2.10a status:** Linux and macOS validation complete; ready
+for the owner's commit and push to the fork only, including the final
+metadata-placement correction and this plan. The combined Task 2.10a
+source, tests and documentation diff comprises 32 files besides this
+plan. No commit or push by the assistant. Next: Task 2.11, Stage 2
+closeout and reference capture; maintain the documented owner-approved
+deferrals and preserve all historical regression references.

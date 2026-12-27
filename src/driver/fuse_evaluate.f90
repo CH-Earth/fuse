@@ -201,7 +201,7 @@ MODULE fuse_evaluate_module
   MBANDS(:)%info = domain%bands_info(1,1,:)
 
   if (isPrint) print *, 'Writing parameter values...'
-  call put_params(work%run%n_evaluations)
+  call put_params(work%run%n_evaluations, info%config%physics_mode, info%config%diff_solver)
 
   ! initialize model states over the 2D gridded domain (1 x nHRU in catchment mode)
   do iSpat2 = 1, nSpat2
@@ -574,7 +574,7 @@ MODULE fuse_evaluate_module
                           ierr, cmessage)
 
       case ("differentiable")
-        call physics_diff(work, dt_full,            &
+        call physics_diff(work, info%config%diff_solver, dt_full,            &
                           sub_idx, iSpat1, iSpat2,  &
                           ierr, cmessage)
 

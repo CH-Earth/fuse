@@ -21,7 +21,7 @@ run <- function(id,mode,runmode,write,n=1) {
   a <- lines(ctl); a <- append(a,paste("write_timeseries =",tolower(as.character(write))),after=match("[output]",a))
   if(runmode=="sce") a <- sub("^maxn[[:space:]]*=.*",paste("maxn =",n),a)
   writeLines(a,ctl)
-  nu <- one(w,"Numerix.*[.]txt$"); writeLines(c(lines(nu),as.character(mode)),nu)
+  set_physics_mode(ctl,mode)
   status <- system2(exe,c("-d",basin,"-c",ctl,"-m",runmode),stdout="log",stderr="log",timeout=120)
   log <- lines("log")
   done <- sum(trimws(log)=="Done"); callbacks <- sum(grepl("OBJ FUNC =",log,fixed=TRUE))
@@ -68,7 +68,7 @@ for(mode in 0:1) {
     w <- path(out,id); dir.create(w); prev <- setwd(w); on.exit(setwd(prev))
     on.exit(unlink(list.files(w,"_daymet_qobs_merged.*[.]nc$",full.names=TRUE)),add=TRUE)
     prepare(cfg,FALSE); ctl <- configure(cfg,FALSE)
-    nu <- one(w,"Numerix.*[.]txt$"); writeLines(c(lines(nu),as.character(mode)),nu)
+    set_physics_mode(ctl,mode)
     f <- one(w,"_daymet_qobs_merged[.]nc$")
     with_nc(f,function(d) {
       ix <- match(times(cfg)[9],getvar(d,"time")); stopifnot(!is.na(ix))

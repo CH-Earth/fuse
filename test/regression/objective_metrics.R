@@ -52,7 +52,7 @@ run <- function(id,mode=0,t="1",metric="KGE",obs="normal",runmode="def",n=1,extr
   a <- sub("^metric[[:space:]]*=.*",paste0('metric = "',metric,'"'),a)
   if(runmode=="sce") a <- sub("^maxn[[:space:]]*=.*",paste("maxn =",n),a)
   writeLines(a,ctl)
-  nu <- one(w,"Numerix.*[.]txt$"); writeLines(c(lines(nu),as.character(mode)),nu)
+  set_physics_mode(ctl,mode)
   st <- system2(exe,c("-d",basin,"-c",ctl,"-m",runmode,extra),stdout="log",stderr="log",timeout=120)
   log <- lines("log")
   if(!is.null(reject)) {

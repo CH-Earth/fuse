@@ -115,8 +115,7 @@ run <- function(id,w=weights(),mode=1L,snow=TRUE,grid=FALSE,prec="double",
   a <- sub("^transfo[[:space:]]*=.*",'transfo = "1"',a)
   if(runmode=="sce") a <- sub("^maxn[[:space:]]*=.*","maxn = 1",a)
   writeLines(a,ctl)
-  nu <- one(workdir,"Numerix.*[.]txt$")
-  writeLines(c(lines(nu),as.character(mode)),nu)
+  set_physics_mode(ctl,mode)
   st <- suppressWarnings(system2(exe,c("-d",basin,"-c",ctl,"-m",runmode,extra),
                                   stdout="log",stderr="log",timeout=120))
   log <- lines("log"); done <- any(trimws(log)=="Done")

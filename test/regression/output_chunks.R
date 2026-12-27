@@ -24,7 +24,7 @@ run <- function(id,cfg,mode,n) {
   prepare(cfg,FALSE); ctl <- configure(cfg,FALSE)
   a <- lines(ctl); a <- sub('"swe_z"','"swe_tot",\n  "swe_z"',a,fixed=TRUE)
   writeLines(a,ctl)
-  nu <- one(w,"Numerix.*[.]txt$"); writeLines(c(lines(nu),as.character(mode)),nu)
+  set_physics_mode(ctl,mode)
   status <- system2(exe,c("-d",basin,"-c",ctl,"-m","def"),stdout="log",stderr="log",timeout=120)
   stopifnot(status==0,any(trimws(lines("log"))=="Done"))
   f <- one(w,"runs_def[.]nc$")

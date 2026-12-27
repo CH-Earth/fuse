@@ -74,7 +74,7 @@ contains
   if (err/=0)then; message=trim(message)//trim(cmessage); err=20; return; endif
 
   ! Identify a single model: FMODEL_ID is read from the control file and used to build string for zDecisions
-  CALL SELECTMODL(FMODEL_ID, ERR=ERR, MESSAGE=CMESSAGE) ! FMODEL_ID is intent(in)
+  CALL SELECTMODL(FMODEL_ID, info%config%physics_mode, ERR=ERR, MESSAGE=CMESSAGE) ! FMODEL_ID is intent(in)
   if (err/=0)then; message=trim(message)//trim(cmessage); err=20; return; endif
 
   ! Validate the physics pathway before allocating work or creating output files.
@@ -143,7 +143,6 @@ contains
   subroutine validate_physics_mode(info, err, message)
     use model_defn, only: SMODL
     use model_defnames
-    use model_numerix, only: SOLUTION_METHOD, TEMPORAL_ERROR_CONTROL, IMPLICIT_EULER, TS_FIXED, MAX_TSTEP
     use fuse_globaldata, only: isPrint
     type(fuse_info), intent(in) :: info
     integer(i4b), intent(out) :: err
@@ -157,11 +156,7 @@ contains
     case ("differentiable")
       ! The existing differentiable Newton solve requires a state Jacobian
       ! and advances one full forcing interval, not the original substep integrator.
-      if (SOLUTION_METHOD /= IMPLICIT_EULER .or. TEMPORAL_ERROR_CONTROL /= TS_FIXED) then
-        message=trim(message)//"differentiable physics requires fixed implicit Euler (2, 0)"
-        return
-      endif
-      if (MAX_TSTEP < info%time%deltim_days) then
+      if (info%config%diff_solver%max_timestep_minutes/(24._wp*60._wp) < info%time%deltim_days) then
         message=trim(message)//"differentiable physics requires max timestep >= forcing interval"
         return
       endif

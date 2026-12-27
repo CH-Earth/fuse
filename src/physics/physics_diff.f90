@@ -1,6 +1,7 @@
 module physics_diff_module
 
   use nrtype
+  use info_types, only: differentiable_solver_config
   use domain_types, only: domain_data
   use work_types,   only: fuse_work
 
@@ -11,7 +12,7 @@ module physics_diff_module
 
 contains
 
-  subroutine physics_diff(work, dt_full,            &
+  subroutine physics_diff(work, solver, dt_full,            &
                           sub_idx, iSpat1, iSpat2,  &
                           ierr, message)
 
@@ -25,6 +26,7 @@ contains
   implicit none
 
   type(fuse_work)       , intent(inout) :: work           ! work structures that depend on npar/nState
+  type(differentiable_solver_config), intent(in) :: solver
   real(wp)              , intent(in)    :: dt_full        ! time step length
   integer(i4b)          , intent(in)    :: sub_idx, iSpat1, iSpat2
   
@@ -75,7 +77,7 @@ contains
   ! soil physics
   ! -------------------------
   
-  call implicit_solve(work, work%num%x0, work%num%x1, nState, ierr, cmessage)
+  call implicit_solve(work, solver, work%num%x0, work%num%x1, nState, ierr, cmessage)
   if (ierr /= 0) then; message=trim(message)//trim(cmessage); return; end if
 
   end subroutine physics_diff

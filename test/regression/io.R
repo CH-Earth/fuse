@@ -133,6 +133,31 @@ equivalent_reference_control <- function(a) {
   a
 }
 
+# Only the canonical explicit original selection in [model] is equivalent
+# to the pre-migration omission. Never normalize a differentiable selection,
+# other values, unknown keys, duplicate selectors, or legacy controls.
+equivalent_reference_physics <- function(a) {
+  start <- which(a=="[model]")
+  if(length(start)!=1L) return(a)
+  section <- which(grepl("^\\[",a) & seq_along(a)>start)
+  end <- if(length(section)) section[1]-1L else length(a)
+  keys <- which(seq_along(a)>start & seq_along(a)<=end &
+                grepl("^[[:space:]]*physics_mode[[:space:]]*=",a))
+  if(length(keys)==1L && a[keys]=='physics_mode = "original"') a[-keys] else a
+}
+
+# Test fixtures retain their original 0/1 loop indices, but only the
+# named TOML value is written to the actual configuration.
+set_physics_mode <- function(ctl,mode) {
+  stopifnot(length(mode)==1L,mode %in% 0:1)
+  a <- lines(ctl)
+  key <- which(grepl("^physics_mode[[:space:]]*=",a))
+  stopifnot(length(key)<=1L,sum(a=="[model]")==1L)
+  if(length(key)) a <- a[-key]
+  writeLines(append(a,paste0('physics_mode = "',c("original","differentiable")[mode+1L],'"'),
+                    after=match("[model]",a)),ctl)
+}
+
 configure <- function(cfg,legacy) {
   settings <- path(data_dir,"settings",if (legacy) "fuse_v1" else "fuse_v2")
   t <- words(cfg$tuple)

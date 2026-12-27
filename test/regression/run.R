@@ -136,6 +136,10 @@ compare_run <- function(w,baseline,exact,phase_fix=FALSE,equivalent=NULL,chunk_o
         # The two documented comments are the only non-date changes permitted.
         av <- av[!av %in% comments]
         bv <- equivalent_reference_control(bv[!bv %in% comments])
+        # The canonical explicit original mode is equivalent to omission
+        # in a historical modern control. Other selectors still differ.
+        av <- equivalent_reference_physics(av)
+        bv <- equivalent_reference_physics(bv)
       }
       # In this equivalence check only the requested SWE representation differs.
       if (identical(equivalent,"direct_swe") && pattern=="control")

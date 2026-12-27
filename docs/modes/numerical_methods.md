@@ -6,8 +6,9 @@ equations from their numerical solution, FUSE allows the same model
 structure and parameter set to be evaluated using different
 time-stepping methods.
 
-The numerical solution methods are specified through the numerics file,
-which is identified by the `numerics_file` entry in the control file.
+The original pathway uses the legacy numerics file, identified by the
+`model.numerics_file` entry in the TOML control file. Differentiable
+physics reads its solver controls directly from TOML instead.
 
 The Bow River test case uses the numerics file
 
@@ -51,16 +52,58 @@ The available time-stepping methods are
 
 ## Physics branches
 
-FUSE currently provides two physics branches.
+The modern executable selects the physics independently of its CLI run mode
+(`def`, `idx`, `opt`, `sce`). The historical FUSE v1 executable is unchanged.
 
-- **fuse_v1** is the legacy implementation and supports all numerical
-  methods defined in the numerics file, including both fixed-step and
-  adaptive time-stepping schemes.
+```toml
+[model]
+physics_mode = "differentiable" # or "original" (default)
+# other model settings ...
+# numerics_file is required only for original physics
 
-- **fuse_v2** is the differentiable implementation. To simplify the
-  temporal propagation of parameter sensitivities and reduce software
-  complexity, this branch currently uses a fixed-step Implicit Euler
-  method and does not expose alternative numerical solution methods.
+[differentiable_solver]
+err_iter_func = 1.0e-12
+err_iter_dx = 1.0e-12
+fracstate_min = 1.0e-8
+max_timestep_minutes = 1440.0
+```
+
+The four optional solver controls shown are the defaults from the supplied
+FUSE v2 fixture. They apply only to differentiable physics:
+
+| Key | Meaning |
+|-----|---------|
+| `err_iter_func` | Positive threshold on half the squared implicit residual norm (mm²). |
+| `err_iter_dx` | Positive threshold on scaled state updates; also used in line search. |
+| `fracstate_min` | Strictly between zero and one; fractional state floor used in bounds and the conservative clamp. |
+| `max_timestep_minutes` | Positive upper limit on forcing interval length, in minutes; does not enable substeps. |
+
+Values must be finite. The current solver always takes one full forcing
+interval with implicit Euler, the existing Newton/line-search algorithm
+and a fixed 100-iteration limit. The original numerical integrator,
+adaptive stepping, Jacobian-recomputation flags and legacy iteration
+limit do not configure this solver. No SUNDIALS integration is included.
+
+**Migration:** Remove the optional nineteenth physics selector from the old
+numerics file. Put `physics_mode = "differentiable"` in the TOML `[model]`
+table instead of the old selector value 1 (0 or omission maps to
+`physics_mode = "original"`). The original 18-record reader does not
+interpret trailing records and no longer selects the pathway; omission
+of the TOML selector always means original. For differentiable runs copy
+any customized old records 9, 10, 12 and 18 into the four named keys
+above, respectively; the default example needs no overrides. The legacy
+`numerics_file` may remain as a path when switching between pathways, or
+be omitted entirely for differentiable runs. It is not opened by the
+differentiable pathway, even if present. Original physics still requires
+the legacy file and uses its original controls, not this solver table.
+
+The existing NetCDF scalar parameter inventory is retained. Original
+numerical metadata is unchanged. Differentiable output reports the actual
+TOML values, fixed implicit Euler code 2, fixed-step code 0 and iteration
+limit 100; unused original numerical settings are reported as the
+existing missing sentinel (-9999), not as fictitious legacy controls.
+`MAX_TSTEP` remains expressed in days. As before, the output global
+attribute `physics_mode` records the selected pathway.
 
 ## Fixed and adaptive time stepping
 
@@ -98,9 +141,6 @@ fixed-step **Implicit Euler** method and the **adaptive Explicit Heun**
 method provided the best overall balance between numerical fidelity and
 computational efficiency for most hydrologic applications.
 
-The numerical method and related solver settings are specified through
-the numerics file. In **fuse_v1**, the control file selects the
-numerical method and, when adaptive time stepping is used, specifies the
-absolute and relative error tolerances. In **fuse_v2**, the numerical
-solution is fixed to the Implicit Euler method and these options are not
-currently exposed.
+The original pathway retains these methods and controls in the numerics
+file. The differentiable pathway uses the fixed implicit Euler solver
+and only the TOML controls described above.

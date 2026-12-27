@@ -31,7 +31,7 @@ run <- function(w,mode,gamma,chunk,runmode,extra=character()) {
   a<-sub("^transfo[[:space:]]*=.*",'transfo = "1"',a)
   if(runmode=="sce") a<-sub("^maxn[[:space:]]*=.*","maxn = 4",a)
   writeLines(a,ctl)
-  nu<-one(w,"Numerix.*[.]txt$"); writeLines(c(lines(nu),as.character(mode)),nu)
+  set_physics_mode(ctl,mode)
   st<-system2(exe,c("-d",basin,"-c",ctl,"-m",runmode,extra),stdout="log",stderr="log",timeout=120)
   log<-lines("log")
   stopifnot(st==0,any(trimws(log)=="Done"))

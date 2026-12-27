@@ -10,6 +10,7 @@ hydromet_suffix   = "_daymet_qobs_merged_legacy.nc"
 elevbands_suffix = "_elev_bands.nc"
 
 [model]
+physics_mode = "original"
 constraints_file = "fuse_zConstraints_snow.txt"
 numerics_file    = "fuse_zNumerix.txt"
 decisions_file   = "fuse_zDecisions_2.txt"

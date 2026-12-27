@@ -120,8 +120,10 @@ contains
 
   ! defines method/parameters used for numerical solution based on numerix file
   ! NOTE: This routine supports the legacy FUSE v1 numerics experiments
-  CALL GETNUMERIX(IERR,CMESSAGE,info%config%physics_mode)
-  if (ierr/=0)then; message=trim(message)//trim(cmessage); ierr=20; return; endif
+  if (info%config%physics_mode == "original") then
+    CALL GETNUMERIX(IERR,CMESSAGE)
+    if (ierr/=0)then; message=trim(message)//trim(cmessage); ierr=20; return; endif
+  endif
 
   print*, 'end of setup_domain'
 
