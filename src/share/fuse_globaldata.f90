@@ -13,7 +13,6 @@ MODULE fuse_globaldata
  REAL(WP),PARAMETER      :: NA_VALUE_SP=-9999_wp  ! integer designating missing values - TODO: retrieve from NetCDF file
 
  ! NetCDF
- integer(i4b), save      :: ncid_out=-1           ! NetCDF output file ID
 
  ! initial store fraction (initialization)
  real(wp), parameter     :: fracState0=0.25_wp

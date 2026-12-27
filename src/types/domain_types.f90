@@ -69,6 +69,9 @@ module domain_types
     ! 3D routing window
     type(RUNOFF), allocatable     :: route(:,:,:)       ! AROUTE_3d (nx_local, ny_local, nt_window)
 
+    ! Persistent hillslope routing history (not part of the output window).
+    real(wp), allocatable         :: route_future(:,:,:) ! (retained delay bins, nx_local, ny_local)
+
     ! 2D elevation information
     logical(lgt), allocatable     :: elev_mask(:,:)     ! elev_mask (nx_local, ny_local)
     real(wp),     allocatable     :: z_forcing(:,:)     ! Z_FORCING_grid (nx_local, ny_local)

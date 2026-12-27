@@ -109,8 +109,8 @@ DO ISNW=1,N_BANDS
   SWE = 0.0_wp
  ENDIF
 
- ! calculate rainfall plus snowmelt
- IF (TEMP_Z.GT.MPARAM%PXTEMP) THEN
+ ! calculate rainfall plus snowmelt; equality is rain (complements snowfall < PXTEMP)
+ IF (TEMP_Z.GE.MPARAM%PXTEMP) THEN
   SELECT CASE(SMODL%iRFERR)
    CASE(iopt_additive_e) ! additive rainfall error
    M_FLUX%EFF_PPT = M_FLUX%EFF_PPT + AF * &

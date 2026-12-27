@@ -59,7 +59,7 @@ MODULE metaoutput
   I=I+1; VNAME(I)='watr_2     '; LNAME(I)='total storage in the lower layer                   '; VUNIT(I)='mm    '; VTYPE(I)=VAR_BASIN; isFlux(i)=.false.
   
   ! snow states
-  I=I+1; VNAME(I)='swe_tot    '; LNAME(I)='total storage as snow                              '; VUNIT(I)='mm    '; VTYPE(I)=VAR_BAND;  isFlux(i)=.false.
+  I=I+1; VNAME(I)='swe_tot    '; LNAME(I)='total storage as snow                              '; VUNIT(I)='mm    '; VTYPE(I)=VAR_BASIN;  isFlux(i)=.false.
   I=I+1; VNAME(I)='swe_z      '; LNAME(I)='elevation band snow water equivalent               '; VUNIT(I)='mm    '; VTYPE(I)=VAR_BAND;  isFlux(i)=.false.
   
   ! snow fluxes

@@ -19,11 +19,10 @@ contains
   USE model_defn                                        ! model definition (includes filename)
   USE meta_stats                                        ! metadata for summary statistics
   USE model_numerix                                     ! model numerix decisions
-  USE fuse_globaldata, only: ncid_out                   ! NetCDF output file ID
   USE handle_err_module, only: handle_err               ! handle netCDF errors
   IMPLICIT NONE
   ! internal
-  INTEGER(I4B)                           :: IERR        ! error code; NetCDF ID
+  INTEGER(I4B)                           :: IERR, ncid_out ! error code and local file ID; NetCDF ID
   INTEGER(I4B)                           :: NPAR_DIM    ! number of parameter sets
   INTEGER(I4B)                           :: NMOD_DIM    ! number of models
   !INTEGER(I4B)                           :: NORD_DIM    ! number of ordinates in prob distn
@@ -72,11 +71,11 @@ contains
    ! IERR = NF_PUT_ATT_TEXT(ncid_out,IVAR_ID,'units',1,'-'); CALL HANDLE_ERR(IERR)
   
   ! end definitions and close file
-  IERR = NF_ENDDEF(ncid_out)
+  IERR = NF_ENDDEF(ncid_out); CALL HANDLE_ERR(IERR)
   ! write the ordinates of the probability distribution
   !rORD = real(ORD_NSUBS,kind(MSP))
   ! IERR = NF_PUT_VAR_REAL(ncid_out,IORD_ID,rORD); CALL HANDLE_ERR(IERR)     ! write data
-  IERR = NF_CLOSE(ncid_out)
+  IERR = NF_CLOSE(ncid_out); CALL HANDLE_ERR(IERR)
   
   ! ---------------------------------------------------------------------------------------
   END SUBROUTINE DEF_SSTATS

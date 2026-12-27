@@ -1,0 +1,28 @@
+name: FUSE CMake
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - config: Release
+            labels: smoke|fast|process
+          # Make and CMake both trap in put_params under GNU Debug.
+          - config: Debug
+            labels: smoke
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 0
+      - name: Install toolchain and regression dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran cmake libnetcdf-dev libnetcdff-dev r-base-core r-cran-jsonlite r-cran-ncdf4
+      - run: cmake -S . -B out/ci -DCMAKE_BUILD_TYPE=${{ matrix.config }}
+      - run: cmake --build out/ci --parallel 4
+      - run: ctest --test-dir out/ci -L '${{ matrix.labels }}' --output-on-failure --no-tests=error

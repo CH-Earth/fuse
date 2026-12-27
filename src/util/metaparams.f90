@@ -32,8 +32,9 @@ MODULE metaparams
   CONTAINS
   ! ---------------------------------------------------------------------------------------
   
-  SUBROUTINE PARDESCRIBE()
+  SUBROUTINE PARDESCRIBE(physics_mode)
   implicit none
+  character(*), intent(in) :: physics_mode
   INTEGER(I4B)                           :: I           ! loop through parameter sets
   
   I=0  ! initialize counter
@@ -94,6 +95,7 @@ MODULE metaparams
   
   ! numerical solution parameters
   I=I+1; PNAME(I)='SOLUTION   '; PDESC(I)='0=explicit euler; 1=implicit euler                 '; PUNIT(I)='-       '; isBand(i)=.false.
+  if (physics_mode == "differentiable") PDESC(I) = '2=implicit Euler (differentiable)'
   I=I+1; PNAME(I)='TIMSTEP_TYP'; PDESC(I)='0=fixed time steps; 1=adaptive time steps          '; PUNIT(I)='-       '; isBand(i)=.false.
   I=I+1; PNAME(I)='INITL_GUESS'; PDESC(I)='0=old state; 1=explicit half-step; 2=expl full-step'; PUNIT(I)='-       '; isBand(i)=.false.
   I=I+1; PNAME(I)='JAC_RECOMPT'; PDESC(I)='0=variable; 1=constant sub-step; 2=const full step '; PUNIT(I)='-       '; isBand(i)=.false.
@@ -102,6 +104,10 @@ MODULE metaparams
   I=I+1; PNAME(I)='ERRTRUNCABS'; PDESC(I)='absolute temporal truncation error tolerance       '; PUNIT(I)='mm      '; isBand(i)=.false.
   I=I+1; PNAME(I)='ERRTRUNCREL'; PDESC(I)='relative temporal truncation error tolerance       '; PUNIT(I)='mm      '; isBand(i)=.false.
   I=I+1; PNAME(I)='ERRITERFUNC'; PDESC(I)='iteration convergence tolerance for function values'; PUNIT(I)='mm      '; isBand(i)=.false.
+  if (physics_mode == "differentiable") then
+    PDESC(I) = 'threshold on half squared implicit residual norm'
+    PUNIT(I) = 'mm2'
+  endif
   I=I+1; PNAME(I)='ERR_ITER_DX'; PDESC(I)='iteration convergence tolerance for dx             '; PUNIT(I)='-       '; isBand(i)=.false.
   I=I+1; PNAME(I)='THRESH_FRZE'; PDESC(I)='threshold for freezing the Jacobian                '; PUNIT(I)='mm      '; isBand(i)=.false.
   I=I+1; PNAME(I)='FSTATE_MIN '; PDESC(I)='fractional minimum value of state                  '; PUNIT(I)='-       '; isBand(i)=.false.
@@ -111,6 +117,7 @@ MODULE metaparams
   I=I+1; PNAME(I)='NITER_TOTAL'; PDESC(I)='maximum number of iterations in the implicit scheme'; PUNIT(I)='-       '; isBand(i)=.false.
   I=I+1; PNAME(I)='MIN_TSTEP  '; PDESC(I)='minimum time step length                           '; PUNIT(I)='day     '; isBand(i)=.false.
   I=I+1; PNAME(I)='MAX_TSTEP  '; PDESC(I)='maximum time step length                           '; PUNIT(I)='day     '; isBand(i)=.false.
+  if (physics_mode == "differentiable") PDESC(I) = 'maximum permitted forcing interval'
   
   ! parameter identifier
   I=I+1; PNAME(I)='SOBOL_INDX '; PDESC(I)='indentifier for Sobol parameter set                '; PUNIT(I)='-       '; isBand(i)=.false.

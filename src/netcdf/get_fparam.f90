@@ -107,6 +107,8 @@ SUBROUTINE GET_SCE_PARAM(NETCDF_FILE,IMOD,MPAR,XPAR)
 !  chosen as objective function in the specified NetCDF file
 ! ---------------------------------------------------------------------------------------
 USE nrtype                                            ! variable types, etc.
+use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+use metrics, only: objective_version
 USE fuse_fileManager, only : OUTPUT_PATH, METRIC, &   ! define output path and metric used as objective function
      TRANSFO                                          ! transformation applied on streamflow
 USE multiparam, ONLY: LPARAM, NUMPAR                  ! parameter names
@@ -126,6 +128,9 @@ INTEGER(I4B)                           :: I_METRIC    ! NetCDF METRIC ID
 INTEGER(I4B)                           :: I_OPT_PARA  ! index of the optimum parameter set (e.g. lowest RSME) - MUST BE DIMENSIONED
 REAL(WP), DIMENSION(:),ALLOCATABLE     :: METRIC_VAL  ! Metric value for each parameter set
 INTEGER(I4B), DIMENSION(1)             :: ARRAY_SIZE  ! Dimension of the metric chosen as objective function 
+logical, allocatable :: valid_score(:)
+logical :: historical
+character(len=256) :: saved_version, saved_metric, saved_transform
 REAL(WP)                               :: BEST_METRIC ! best value of the metric chosen as objective function 
 INTEGER(I4B)                           :: IPAR        ! loop through model parameters
 INTEGER(I4B)                           :: NPAR        ! number of parameter sets in output file
@@ -162,16 +167,43 @@ IERR = NF_OPEN(TRIM(NETCDF_FILE),NF_NOWRITE,NCID); CALL HANDLE_ERR(IERR)
  IERR = NF_INQ_VARID(NCID,'metric_val',I_METRIC); CALL HANDLE_ERR(IERR)
  IERR = NF_GET_VAR_DOUBLE(NCID,I_METRIC,METRIC_VAL); CALL HANDLE_ERR(IERR)
 
- ! Use MINLOC or MAXLOC depending on the metric
- ! TODO -- explicitly set the fill value
+ ! Current files specify the scoring contract. Do not select a stored
+ ! optimum computed under a different metric, transform or version.
+ IERR = nf90_get_att(NCID,NF90_GLOBAL,'objective_version',saved_version)
+ historical = IERR == NF90_ENOTATT
+ if (historical) then
+   print *, 'WARNING: historical objective version unknown; stored scores are not recomputed'
+ else
+   call handle_err(IERR)
+   IERR = nf90_get_att(NCID,NF90_GLOBAL,'objective_metric',saved_metric); call handle_err(IERR)
+   IERR = nf90_get_att(NCID,NF90_GLOBAL,'objective_transform',saved_transform); call handle_err(IERR)
+   if (trim(saved_version)/=objective_version .or. trim(saved_metric)/=trim(METRIC) .or. &
+       trim(saved_transform)/=trim(TRANSFO)) error stop 'Stored objective definition does not match control; use idx or recalibrate'
+ endif
+ allocate(valid_score(NPAR))
+ ! Avoid comparisons against NaN even with floating-point traps enabled.
+ do IPAR=1,NPAR
+   valid_score(IPAR) = .false.
+   if (.not.ieee_is_finite(METRIC_VAL(IPAR))) cycle
+   if (METRIC_VAL(IPAR)==real(NF_FILL_FLOAT,wp) .or. METRIC_VAL(IPAR)==NF_FILL_DOUBLE) cycle
+   if (historical) then
+     if (METRIC_VAL(IPAR)==-9999._wp .or. METRIC_VAL(IPAR)==-1.e6_wp .or. METRIC_VAL(IPAR)==1.e6_wp) cycle
+   endif
+   if (METRIC=="MAE" .or. METRIC=="RMSE") then
+     if (METRIC_VAL(IPAR)<0._wp) cycle
+   endif
+   valid_score(IPAR) = .true.
+ enddo
+ where (.not.valid_score) METRIC_VAL=0._wp
+ if (.not.any(valid_score)) error stop 'No valid stored objective values'
  IF (METRIC=="KGE" .OR. METRIC=="KGEP" .OR. METRIC=="NSE") THEN
-   I_OPT_PARA = MAXLOC(METRIC_VAL, DIM=1, MASK=METRIC_VAL /= NF_FILL_DOUBLE) 
- ELSE IF (METRIC=="MAE" .OR. METRIC=="RMSE" ) THEN
-   I_OPT_PARA = MINLOC(METRIC_VAL, DIM=1, MASK=METRIC_VAL /= NF_FILL_DOUBLE)
- ELSE 
-   STOP 'The requested metric is not available in metrics module'
+   I_OPT_PARA = MAXLOC(METRIC_VAL, DIM=1, MASK=valid_score)
+ ELSE IF (METRIC=="MAE" .OR. METRIC=="RMSE") THEN
+   I_OPT_PARA = MINLOC(METRIC_VAL, DIM=1, MASK=valid_score)
+ ELSE
+   error stop 'The requested metric is not available in metrics module'
  END IF
-   
+
  BEST_METRIC=METRIC_VAL(I_OPT_PARA)
 
  print *, 'Index of parameter set with best metric value =',I_OPT_PARA

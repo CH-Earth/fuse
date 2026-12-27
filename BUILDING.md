@@ -1,0 +1,94 @@
+# Building and testing FUSE
+
+Use CMake 3.20 or newer, GNU Fortran, Make or Ninja, Git and shared NetCDF
+Fortran and C libraries. NetCDF Fortran must provide both netcdf.mod and
+netcdf.inc for your compiler. For model tests install Rscript, ncdf4 and
+jsonlite. The build never downloads dependencies.
+
+## Set up the environment
+
+- Debian or Ubuntu: `sudo apt install git cmake make gfortran libnetcdff-dev libnetcdf-dev r-base-core r-cran-ncdf4 r-cran-jsonlite`.
+- macOS: install the command line tools, then run
+  `brew install cmake gcc netcdf netcdf-fortran r`. Use packages built for
+  the same architecture on Intel and Apple Silicon. If discovery needs help,
+  add `-DCMAKE_PREFIX_PATH="$(brew --prefix netcdf-fortran);$(brew --prefix netcdf)"`.
+- Linux HPC, including Alliance systems: use the site's module tools to load
+  compatible GNU, CMake, NetCDF C, NetCDF Fortran and optionally R modules.
+  Check `which gfortran`, `nf-config --fflags` and `nf-config --flibs`.
+  Use the same modules at runtime. Limit parallelism to your allocation.
+
+If needed, install R packages from R with `install.packages(c("ncdf4","jsonlite"))`.
+Configure from the repository root. Leave build/ for the tracked Makefile.
+Only the two direct submodules are needed.
+
+```bash
+git submodule update --init
+cmake -S . -B cmake-build -DCMAKE_BUILD_TYPE=Release
+cmake --build cmake-build --parallel 4
+bin/fuse.exe --version
+ctest --test-dir cmake-build --output-on-failure
+cmake --install cmake-build --prefix "$HOME/.local"
+```
+
+The installed program is bin/fuse.exe under the prefix. For a nonstandard
+library location, retain the runtime module environment or set
+`CMAKE_INSTALL_RPATH` when configuring. Specify a compiler in a fresh tree
+with `-DCMAKE_Fortran_COMPILER=/path/to/gfortran`. Set
+`-DCMAKE_PREFIX_PATH="/prefix/fortran;/prefix/c"` or override
+`NETCDF_FORTRAN_INCLUDE_DIR`, `NETCDF_FORTRAN_LIBRARY` and
+`NETCDF_C_LIBRARY` with absolute paths to the include directory and libraries.
+pkg-config supplies optional hints. Static-only NetCDF stacks may need extra
+transitive libraries and have not been validated.
+
+## Other configurations
+
+```bash
+cmake -S . -B cmake-build-debug -DCMAKE_BUILD_TYPE=Debug
+cmake --build cmake-build-debug --parallel 4
+ctest --test-dir cmake-build-debug -L smoke --output-on-failure
+cmake -S . -B cmake-build-symbols -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build cmake-build-symbols --parallel 4
+```
+
+GNU Debug enables runtime checks, initialization sentinels and floating-point
+traps. At 4e05c3d both build systems trap at src/netcdf/put_params.f90:67
+during parameter output. Reproduce with `ctest --test-dir cmake-build-debug -L fast
+--output-on-failure`. Use RelWithDebInfo for a runnable build with symbols.
+The experimental `-DFUSE_MPI=ON` configuration requires MPI Fortran and
+builds fuse_mpi.exe with __MPI__ defined. Serial tests do not validate MPI.
+Use separate single-configuration build directories.
+
+## Regression tests
+
+With Rscript on PATH at configure time, CTest registers fast and full
+runs plus any available Stage 2 process scripts. Without it only the version
+test runs. Use `ctest --test-dir cmake-build -N` to check registration.
+Use `-L fast`, `-L full`, `-L process` or `-R '^physics_mode$'` to select
+tests. Results accumulate in the build's Testing directory. The full suite
+includes the fast cases. Use `-DBUILD_TESTING=OFF` for a build without tests.
+
+CTest checks execution and repeatability. For strict cross-build comparisons
+use the R runner directly. Each output must be new. Keep binaries unchanged
+during tests. The example assumes a prebuilt legacy checkout and an existing
+same-platform paired reference.
+
+```bash
+run=$(mktemp -d)
+Rscript test/regression/run.R "$run/paired" --full --exe bin/fuse.exe \
+  --legacy "$HOME/models/fuse-legacy" --reference "$FUSE_REG/reference/linux"
+Rscript test/regression/analyze.R "$run/paired"
+```
+
+Use the corresponding macOS reference on a Mac. Use --compare for diagnostic
+cross-platform comparisons. Omit --legacy for modern-only runs. See the
+[regression guide](test/regression/README.md) for the existing criteria.
+Make remains available via `make -C build`. It writes bin/fuse.exe in the
+checkout. Do not run Make and CMake in the same output directory.
+
+### Executable location
+
+All serial CMake build configurations write the executable to
+`bin/fuse.exe`. Intermediate compilation files remain in their
+respective CMake build directories. Building a different configuration
+replaces the executable in `bin/`. The legacy Make build also writes
+to this location.

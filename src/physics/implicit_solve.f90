@@ -19,7 +19,8 @@ module implicit_solve_module
  implicit none
 
  private
- public :: implicit_solve
+ public :: implicit_solve, diff_max_iterations
+ integer(i4b), parameter :: diff_max_iterations = 100 ! existing Newton iteration limit
 
  contains
 
@@ -105,16 +106,16 @@ module implicit_solve_module
 
  ! ----- simple implicit solve for differentiable model  --------------------------
 
- subroutine implicit_solve(fuseStruct, x0, x1, nx, ierr, message, isVerbose)
+ subroutine implicit_solve(fuseStruct, solver, x0, x1, nx, ierr, message, isVerbose)
  USE nr, ONLY : lubksb,ludcmp
  USE overshoot_module, only : get_bounds             ! get state bounds
  USE overshoot_module, only : fix_ovshoot            ! fix overshoot (soft clamp)
  USE conserve_clamp_module, only: conserve_clamp     ! fix overshoot and disaggregate fluxes to conserve mass
- USE model_numerix, only:  ERR_ITER_FUNC             ! Iteration convergence tolerance for function values
- USE model_numerix, only:  ERR_ITER_DX               ! Iteration convergence tolerance for dx
+ use info_types, only: differentiable_solver_config
  implicit none
  ! input-output
  type(fuse_work), intent(inout)        :: fuseStruct ! fuse work structure
+ type(differentiable_solver_config), intent(in) :: solver
  real(wp)       , intent(in)           :: x0(:)      ! state vector at start of step
  real(wp)       , intent(out)          :: x1(:)      ! state vector at end of step
  integer(i4b)   , intent(in)           :: nx         ! number of state variables
@@ -137,7 +138,7 @@ module implicit_solve_module
  integer(i4b)                       :: indx(nx)      ! LU pivot indices (row-swap bookkeeping)
  integer(i4b)                       :: i             ! index of state
  integer(i4b)                       :: it            ! index of newton iteration
- integer(i4b), parameter            :: maxit=100     ! maximum number of iterations
+ integer(i4b), parameter            :: maxit=diff_max_iterations
  logical(lgt)                       :: converged     ! flag for convergence
  ! internal: backtracking line search w/ overshoot reject 
  real(wp)                           :: xnorm         ! norm used in maximum step
@@ -193,7 +194,7 @@ module implicit_solve_module
 
  ! get the bounds for the state variables
  ! NOTE: This can be done outside of the time and iteration loops (keeping here for now)
- call get_bounds(fuseStruct, lower, upper)
+ call get_bounds(fuseStruct, solver%fracstate_min, lower, upper)
 
  ! put state vector into the fuse data structure
  call XTRY_2_STR(x0, fuseStruct%step%state0)
@@ -227,7 +228,7 @@ module implicit_solve_module
    x_old = x_try
 
    ! check convergence
-   if (phi < ERR_ITER_FUNC) then
+   if (phi < solver%err_iter_func) then
      converged = .true.
      exit ! exit iteration loop
    end if
@@ -270,7 +271,7 @@ module implicit_solve_module
 
    ! line search control
    accepted = .false. ! flag to check if line search is accepted
-   alamin   = ERR_ITER_DX / maxval( abs(dx) / max(abs(x_try), 1.0_wp) )
+   alamin   = solver%err_iter_dx / maxval( abs(dx) / max(abs(x_try), 1.0_wp) )
 
    lambda = 1.0_wp
    do ls_it = 1, ls_max
@@ -329,7 +330,7 @@ module implicit_solve_module
    endif
 
    ! tiny-step convergence
-   if (maxval( abs(x_try - x_old) / max(abs(x_try), 1._wp)  ) < ERR_ITER_DX) then
+   if (maxval( abs(x_try - x_old) / max(abs(x_try), 1._wp)  ) < solver%err_iter_dx) then
      converged = .true.
      exit ! exit iteration loop
    end if
@@ -347,7 +348,7 @@ module implicit_solve_module
 
    ! test bounds violations: if bounds exceeded, then clamp and disaggregate fluxes (conserve mass)
    call XTRY_2_STR(x_try, fuseStruct%step%state1)
-   call conserve_clamp(fuseStruct, dt, isClamped)
+   call conserve_clamp(fuseStruct, dt, solver%fracstate_min, isClamped)
    print*, 'WARNING: '//trim(message)//"failed to converge: use best function evaluation. Clamp = ", isClamped
 
  endif  ! if not converged

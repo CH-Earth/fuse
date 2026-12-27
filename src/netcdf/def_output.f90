@@ -21,7 +21,6 @@ contains
 
     USE fuse_globaldata,   only: FUSE_VERSION, FUSE_BUILDTIME, FUSE_GITBRANCH, FUSE_GITHASH
     USE fuse_globaldata,   only: do_mizuRoute
-    USE fuse_globaldata,   only: ncid_out
     
     USE globaldata,        only: routeMethods ! mizuRoute
     
@@ -39,7 +38,7 @@ contains
 
     ! locals
     integer(i4b) :: nPar, nObs, nSpat1, nSpat2, n_bands, n_seg
-    integer(i4b) :: ierr, ivar 
+    integer(i4b) :: ierr, ivar, ncid_out
     integer(i4b) :: varid, varid_time, varid_time_bnds, varid_lat, varid_lon
     integer(i4b) :: varid_band, varid_param, varid_seg, varid_method
     integer(i4b) :: dim_time, dim_bnds, dim_x, dim_y 
@@ -199,6 +198,7 @@ contains
     end if
 
     ! Global attributes
+    ierr = nf90_put_att(ncid_out, NF90_GLOBAL, "physics_mode", trim(info%config%physics_mode)); call handle_err(ierr)
     ierr = nf90_put_att(ncid_out, NF90_GLOBAL, "software",        "FUSE");               call handle_err(ierr)
     ierr = nf90_put_att(ncid_out, NF90_GLOBAL, "fuse_version",    trim(FUSE_VERSION));   call handle_err(ierr)
     ierr = nf90_put_att(ncid_out, NF90_GLOBAL, "fuse_build_time", trim(FUSE_BUILDTIME)); call handle_err(ierr)

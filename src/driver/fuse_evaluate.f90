@@ -43,6 +43,7 @@ MODULE fuse_evaluate_module
     ! ---------------------------------------------------------------------------------------
 
     use nrtype
+    use netcdf, only: nf90_open, nf90_close, nf90_strerror, NF90_WRITE, NF90_NOERR
     use fuse_globaldata,only: NPAR_SNOW, isPrint, nFUSE_eval
     use multiforce,only: nspat1, nspat2, numtim_sub
     use multibands,only: N_BANDS, n_bands
@@ -65,6 +66,8 @@ MODULE fuse_evaluate_module
 
     ! timing
     real(wp)                               :: t1, t2
+    integer(i4b)                           :: ncid_out, close_err
+    logical(lgt)                           :: write_output
     
     ! downwind error routine
     character(len=1024)                    :: cmessage
@@ -73,14 +76,34 @@ MODULE fuse_evaluate_module
 
     ! populate parameter structures and initialize states
     call initialize_run(info, XPAR, work, domain, ierr, message)
-    if (ierr /= 0) then; message = trim(message)//trim(cmessage); return; end if
+    if (ierr /= 0) return ! initialize_run already returns the diagnostic in message
     
     ! initialize timing
     CALL CPU_TIME(T1)
 
-    ! run fuse for the entire time series
-    call run_time_loop(info, work, domain, OUTPUT_FLAG, ierr, message)
-    if (ierr /= 0) then; message = trim(message)//trim(cmessage); return; end if
+    ! Own the time-series handle for exactly this evaluation. Disabled
+    ! output (including all SCE callbacks) never opens or closes this file.
+    write_output = OUTPUT_FLAG .and. info%config%write_timeseries
+    ncid_out = -1
+    if (write_output) then
+      ierr = nf90_open(trim(info%files%fname_netcdf_runs), NF90_WRITE, ncid_out)
+      if (ierr /= NF90_NOERR) then
+        message = 'fuse_evaluate/nf90_open: '//trim(nf90_strerror(ierr))
+        return
+      end if
+    endif
+
+    ! Run FUSE for the entire time series, then release the same handle
+    ! even when the time loop returns an error.
+    call run_time_loop(info, work, domain, write_output, ncid_out, ierr, message)
+    if (write_output) then
+      close_err = nf90_close(ncid_out)
+      if (close_err /= NF90_NOERR) then
+        message = trim(message)//' nf90_close: '//trim(nf90_strerror(close_err))
+        if (ierr == 0) ierr = close_err
+      end if
+    endif
+    if (ierr /= 0) return
 
     ! get timing information
     CALL CPU_TIME(T2)
@@ -169,7 +192,7 @@ MODULE fuse_evaluate_module
   CALL QTIMEDELAY(info,                  & !
                   work%par%param_adjust, & ! adjustable model parameters (time delay, )
                   work%par%param_derive, & ! derived model parameters (FRAC_FUTURE, )
-                  work%route%future,     & ! rolling routing convolution queue
+                  domain%route_future,   & ! persistent routing history for each cell
                   ierr, cmessage)
   if (ierr/=0) then; message=trim(message)//trim(cmessage); return; endif
 
@@ -178,7 +201,7 @@ MODULE fuse_evaluate_module
   MBANDS(:)%info = domain%bands_info(1,1,:)
 
   if (isPrint) print *, 'Writing parameter values...'
-  call put_params(work%run%n_evaluations)
+  call put_params(work%run%n_evaluations, info%config%physics_mode, info%config%diff_solver)
 
   ! initialize model states over the 2D gridded domain (1 x nHRU in catchment mode)
   do iSpat2 = 1, nSpat2
@@ -225,16 +248,16 @@ MODULE fuse_evaluate_module
   ! ----- private subroutine run_time_loop: run fuse for the entire time series  --------------------------------------
   ! -------------------------------------------------------------------------------------------------------------------
 
-  subroutine run_time_loop(info, work, domain, output_flag, ierr, message)
+  subroutine run_time_loop(info, work, domain, output_flag, ncid_out, ierr, message)
 
   use fuse_globaldata,        only: isPrint
   use multiforce,             only: timDat  ! NOTE: used in legacy codes
-  use multiforce,             only: nspat1, nspat2, DELTIM, sim_beg, sim_end, numtim_sub, NA_VALUE
+  use multiforce,             only: nspat1, nspat2, DELTIM, sim_beg, sim_end, numtim_sub
   
   use time_utils,             only: caldatss
   use globalData,             only: length_conv, time_conv  ! mizuRoute unit conversions
   use read_hydromet_module,   only: read_met_data
-  use read_hydromet_module,   only: read_qobs_data
+  use read_hydromet_module,   only: read_qobs_model_window
   use put_output_module,      only: put_output
 
   use network_routing_module, only: network_routing
@@ -245,6 +268,7 @@ MODULE fuse_evaluate_module
   type(fuse_work)   , intent(inout) :: work           ! work structures that depend on npar/nState
   type(domain_data) , intent(inout) :: domain         ! domain structures that hold 3-d data 
   logical(lgt)      , intent(in)    :: output_flag
+  integer(i4b)      , intent(in)    :: ncid_out
 
   integer(i4b)      , intent(out)   :: ierr
   character(len=*)  , intent(out)   :: message
@@ -320,22 +344,11 @@ MODULE fuse_evaluate_module
                        domain, ierr, cmessage)
     if (ierr/=0) then; message=trim(message)//trim(cmessage); return; endif
 
-    ! read q_obs on the model time axis only when both resolutions match
-    if (.not. info%qobs_time%aggregate_sim) then
-
-      ! load streamflow observations for desired period into the model-time buffer
-      ! NOTE: qobs replicated across MPI ranks
-
-      call read_qobs_data(info, chunk_start_in, chunk_len, &
-                          work%obs%q(:,1:chunk_len), ierr, cmessage)
-      if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
-
-    else
-
-      ! q_obs has no one-to-one representation on the finer model time axis
-      work%obs%q(:,1:chunk_len) = real(NA_VALUE,wp)
-
-    endif
+    ! Observations on the simulation axis are matched by physical bounds.
+    ! The helper fills unavailable or coarser-resolution observations with NA.
+    call read_qobs_model_window(info, chunk_start_in, chunk_len, &
+                                work%obs%q(:,1:chunk_len), ierr, cmessage)
+    if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
 
     if(isPrint) PRINT *, 'Hydromet data loaded. Running FUSE...'
     
@@ -443,7 +456,7 @@ MODULE fuse_evaluate_module
     ! write model output
     IF (OUTPUT_FLAG) THEN
       if(isPrint) PRINT *, 'Write output for ',chunk_len,' time steps starting at indices', chunk_start_sim
-      CALL PUT_OUTPUT(info, work, domain, chunk_start_sim, chunk_start_in, chunk_len)
+      CALL PUT_OUTPUT(info, work, domain, ncid_out, chunk_start_sim, chunk_start_in, chunk_len)
       if(isPrint) PRINT *, 'Done writing output'
     ELSE
       if(isPrint) PRINT *, 'OUTPUT_FLAG is set on FALSE, no output written'
@@ -494,8 +507,6 @@ MODULE fuse_evaluate_module
   use str_2_xtry_module
   use xtry_2_str_module
 
-  ! diff-mode flags
-  use model_numerix, only: diff_mode, original, differentiable
 
   implicit none
 
@@ -554,16 +565,16 @@ MODULE fuse_evaluate_module
     ! ----- run -------------------------------------------------------------------------
     ! -----------------------------------------------------------------------------------
 
-    select case (diff_mode)
+    select case (info%config%physics_mode)
 
-      case (original)
+      case ("original")
         call physics_orig(work,                     &
                           dt_sub, dt_full,          &
                           sub_idx, iSpat1, iSpat2,  &
                           ierr, cmessage)
 
-      case (differentiable)
-        call physics_diff(work, dt_full,            &
+      case ("differentiable")
+        call physics_diff(work, info%config%diff_solver, dt_full,            &
                           sub_idx, iSpat1, iSpat2,  &
                           ierr, cmessage)
 
@@ -585,7 +596,7 @@ MODULE fuse_evaluate_module
     ! hillslope routing
     call Q_OVERLAND(work%par%param_derive, & ! params
                     work%step%flux,        & ! land fluxes
-                    work%route%future,     & ! rolling routing convolution queue
+                    domain%route_future(:,iSpat1,iSpat2), & ! this cell's routing history
                     work%step%route,       & ! routing fluxes
                     ierr, cmessage)
     if (ierr /= 0) then; message = trim(message)//trim(cmessage); return; end if
