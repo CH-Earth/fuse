@@ -130,3 +130,15 @@ sentinels cannot be distinguished. Keep such files as historical references.
 For scientific comparison or parameter estimation, rerun/recalibrate with
 the new objective definition. Fixed-parameter hydrological states, fluxes,
 routing and solver numerical methods are not changed by the objective fix.
+
+### Independent hillslope-routing evaluations (Task 2.8a)
+
+Each independent model evaluation initializes the hillslope-routing queue
+to zero, including repeated SCE evaluations that reuse allocated storage.
+The gamma unit hydrograph, its parameters and no-routing bypass are unchanged.
+The queue persists across forcing chunks of the same simulation; a new
+evaluation must not inherit the previous parameter set's routing tail.
+Previously calibrated gamma-routing scores may have included stale history;
+replay or recalibrate rather than treating historical stored scores as
+equivalent. This change does not introduce a restart mechanism, isolate
+queues between spatial cells, or reset river-network routing history.

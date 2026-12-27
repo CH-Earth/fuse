@@ -333,3 +333,27 @@ KGE objective, independently checking the new scores from the saved
 observation and runoff arrays. All historical legacy results remain exact.
 The normal strict reference comparison is unchanged; the transition gate
 is deliberately separate and specific to the bundled identity-KGE cases.
+
+### Task 2.8a — independent hillslope-routing history
+
+The standalone `routing_reset_unit` test checks the production queue and
+gamma/bypass kernels using a prescribed generated-runoff sequence,
+independent direct convolution, queue-inclusive depth balance, same-size
+reuse, A/B/A, mode switches and resize. The `routing_reset` integration
+test checks each of four SCE trial scores against a fresh idx simulation
+with the exact stored parameters, including gamma routing and a terminal
+rainfall pulse in both physics modes, with and without forcing chunks.
+The saved fresh trajectory is independently checked against RMSE and
+gamma convolution; bypass must be exact.
+
+```sh
+ctest --test-dir cmake-build -R 'routing_reset' --output-on-failure
+Rscript test/regression/routing_reset.R /path/to/new/routing-tests
+```
+
+The strict paired regression comparison with a native Task 2.6 reference
+must show no numerical differences in cold-start fixed-parameter runs.
+Only contaminated repeated gamma-routing evaluation scores are expected
+to change. Preserve all historical references; this correction resets
+the queue at independent evaluation initialization, not at chunk boundaries.
+It does not fix per-cell queue isolation or network routing state.

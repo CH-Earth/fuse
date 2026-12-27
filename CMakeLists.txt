@@ -354,6 +354,24 @@ if(BUILD_TESTING AND NOT FUSE_MPI)
     Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/metric-test-modules")
   add_test(NAME metrics_unit COMMAND metrics_unit)
   set_tests_properties(metrics_unit PROPERTIES LABELS process)
+  # Test the production routing kernel and queue lifecycle without the driver.
+  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/routing-test-modules")
+  add_executable(routing_reset_unit
+    src/numrec/nrtype.f90 src/share/multiconst.f90
+    src/numrec/nr.f90 src/numrec/nrutil.f90
+    src/numrec/gammp.f90 src/numrec/gammln.f90 src/numrec/gcf.f90 src/numrec/gser.f90
+    src/types/multiparam_types.f90 src/types/info_types.f90
+    src/types/model_defn_types.f90 src/share/fuse_globaldata.f90
+    src/share/model_defn_data.f90 src/share/model_defnames.f90
+    src/types/multi_flux_types.f90 src/types/multiroute_types.f90
+    src/prelim/qtimedelay.f90 src/physics_orig/q_overland.f90
+    test/regression/routing_reset_unit.f90)
+  set_target_properties(routing_reset_unit PROPERTIES
+    Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/routing-test-modules")
+  target_include_directories(routing_reset_unit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+  add_dependencies(routing_reset_unit fuse_version)
+  add_test(NAME routing_reset_unit COMMAND routing_reset_unit)
+  set_tests_properties(routing_reset_unit PROPERTIES LABELS process)
   find_program(RSCRIPT Rscript)
   if(RSCRIPT)
     function(fuse_test name script label)
@@ -365,7 +383,7 @@ if(BUILD_TESTING AND NOT FUSE_MPI)
     endfunction()
     fuse_test(fast run fast)
     fuse_test(full run full --full)
-    foreach(script physics_mode precipitation_phase precipitation_transfer time_windows objective_metrics)
+    foreach(script physics_mode precipitation_phase precipitation_transfer time_windows objective_metrics routing_reset)
       if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test/regression/${script}.R")
         fuse_test(${script} ${script} process)
       endif()

@@ -89,9 +89,11 @@ contains
       ierr = 100; return
     end if
   
-    FUTURE = 0._wp
-  
   end if
+
+  ! Each evaluation starts with empty routing history, even when storage
+  ! is reused. QTIMEDELAY is called at run initialization, not at chunks.
+  FUTURE = 0._wp
   
   SELECT CASE(SMODL%iQ_TDH)
   
