@@ -4,6 +4,6 @@ execute_process(COMMAND "${EXE}"
   RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE errors)
 message("${output}${errors}")
 if(NOT "${status}" STREQUAL "0" OR
-   NOT output MATCHES "PASS: WB3b[.]2a boundary characterization")
+   NOT output MATCHES "PASS: WB3b[.]2b boundary characterization")
   message(FATAL_ERROR "Constitutive boundary characterization did not complete")
 endif()

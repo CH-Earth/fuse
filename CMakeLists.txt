@@ -422,6 +422,15 @@ if(BUILD_TESTING AND NOT FUSE_MPI)
   add_test(NAME smooth_power_unit COMMAND smooth_power_unit)
   set_tests_properties(smooth_power_unit PROPERTIES LABELS process)
 
+  # Normalized softplus evaporation fraction and partial derivatives.
+  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smooth-fraction-test-modules")
+  add_executable(smooth_fraction_unit src/numrec/nrtype.f90 src/physics/smoothers.f90
+    test/regression/smooth_fraction_unit.f90)
+  set_target_properties(smooth_fraction_unit PROPERTIES
+    Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smooth-fraction-test-modules")
+  add_test(NAME smooth_fraction_unit COMMAND smooth_fraction_unit)
+  set_tests_properties(smooth_fraction_unit PROPERTIES LABELS process)
+
   # Soil constitutive laws at physical state boundaries, without integration.
   file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/constitutive-boundary-test-modules")
   add_executable(constitutive_boundary_unit
@@ -450,7 +459,7 @@ if(BUILD_TESTING AND NOT FUSE_MPI)
     Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/constitutive-boundary-test-modules")
   target_include_directories(constitutive_boundary_unit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
   add_dependencies(constitutive_boundary_unit fuse_version)
-  # Strict mode still includes original capacity and dry ET checks.
+  # Strict mode still includes original capacity checks.
   add_test(NAME constitutive_boundary_unit
     COMMAND "${CMAKE_COMMAND}" "-DEXE=$<TARGET_FILE:constitutive_boundary_unit>"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ConstitutiveBoundaryTest.cmake")

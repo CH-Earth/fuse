@@ -630,16 +630,60 @@ state derivatives, and checks direct exponent partials for ARNO,
 percolation and baseflow by perturbing each production parameter while
 holding derived parameters fixed. Full parameter tangents remain out of
 scope. It requires zero differentiable area and capacity
-defects. It still characterizes the dry ET derivative mismatch and
-the original logistic residual at each finite state type. CTest checks
+defects. The original logistic residual is still characterized at each finite
+state type. CTest checks
 the boundary test completion marker to catch an early bare STOP.
+
+### WB3b.2b evaporation smoother (differentiable soil only)
+
+For upper-layer evaporation, let z = U/C_T, where C_T is the tension
+capacity (FRACTEN*MAXWATR_1 for the single-state upper layer), and A is
+the maximum evaporation rate (PET for the supported sequential scheme).
+Define S(y) = tau*log(1 + exp(y/tau)), tau = eps/log(2), and
+
+```text
+M(z) = (S(1) - S(1-z))/S(1)
+E = A*M(z)
+dM/dz = sigmoid((1-z)/tau)/S(1)
+dE/dU = A*(dM/dz)/C_T
+dE/dC_T = -z*dE/dU
+dE/dMAXWATR_1 = FRACTEN*dE/dC_T
+dE/dFRACTEN = MAXWATR_1*dE/dC_T
+dE/dA = M(z)
+```
+
+The normalized exponential soft minimum is smooth jointly in nonnegative
+storage and positive capacities and width. M(0) = 0 exactly,
+0 <= M(z) <= min(z,1), and M approaches 1 above field capacity.
+Its saturation transition is dimensionless, with M(1) = 1-eps/S(1).
+The trial width `evap_eps = 1e-3` gives a field-capacity deficit of about
+0.1% of maximum ET. It is independent of `power_eps`; both widths use the
+same softplus convention, eps = tau*log(2). The implementation evaluates
+the softplus difference without subtracting nearly equal storage depths
+at dry storage and uses bounded exponential arguments. No hard zero
+clamp or separate flux derivative is needed. The legacy `sfrac` and
+`dsfrac` functions are unchanged. Original FUSE, numerical integration,
+storage correction, and the differentiable model allowlist are unchanged.
+
+`smooth_fraction_unit` verifies bounds, monotonicity, exact dry value,
+the field-capacity value, and state/width partials using five widths
+(1e-6 through 0.1), with inward finite differences at zero. The production
+boundary test checks upper ET and its state derivative across the existing
+state grid, and verifies the above storage, capacity, tension fraction and PET
+partials by finite differences at fixed physical states, including near
+field capacity. These are constitutive partial checks, not a new model
+parameter-tangent API. The boundary test now requires zero differentiable
+dry-Jacobian defects in addition to zero area and capacity defects.
+Lower-layer ET remains disabled in the supported unlimited groundwater
+configuration; unsupported architectures have not gained derivative
+support.
 
 From the repository root (reuse the configured build, which writes
 executables to bin/):
 
 ```sh
 cmake --build cmake-build-wb1 --parallel 8
-ctest --test-dir cmake-build-wb1 -R '^(smooth_power_unit|constitutive_boundary_unit|physics_mode|storage_floor(_unit)?)$' --output-on-failure
+ctest --test-dir cmake-build-wb1 -R '^(smooth_power_unit|smooth_fraction_unit|constitutive_boundary_unit|physics_mode|storage_floor(_unit)?)$' --output-on-failure
 ```
 
 The same native test has a strict mode for the subsequent corrections:
@@ -649,8 +693,9 @@ bin/constitutive_boundary_unit --require-admissibility
 ```
 
 Strict mode still includes the original physics. Expect exit status 1
-from the original capacity violations and the remaining differentiable
-dry ET derivative mismatch. Keep the full-step regression separate.
+from the original capacity violations only (the default test still
+requires zero sampled differentiable defects). Keep the full-step
+regression separate.
 
 This is a sampled soil boundary test, not a proof over all parameters,
 nor a snow, canopy, routing, discrete integration or sensitivity test.

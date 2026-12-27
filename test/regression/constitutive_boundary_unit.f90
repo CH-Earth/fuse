@@ -1,8 +1,8 @@
-! WB3b.2a: evaluate production soil constitutive functions and tendencies
+! WB3b.2b: evaluate production soil constitutive functions and tendencies
 ! at admissible states, without calling any numerical integration method.
-! Preserve original characterization and isolate the outstanding dry ET defect.
+! Preserve original characterization and require differentiable admissibility.
 program constitutive_boundary_unit
-  use smoothers, only: power_eps, smooth_power
+  use smoothers, only: power_eps, smooth_power, evap_eps, smooth_fraction
   use nrtype
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use model_defn, only: SMODL, CSTATE, NSTATE
@@ -18,6 +18,7 @@ program constitutive_boundary_unit
   use xtry_2_str_module, only: XTRY_2_STR
   use str_2_xtry_module, only: STR_2_XTRY
   use mod_derivs_diff_module, only: MOD_DERIVS_DIFF
+  use evap_upper_diff_module, only: EVAP_UPPER_DIFF
   use qsatexcess_diff_module, only: QSATEXCESS_DIFF
   use qpercolate_diff_module, only: QPERCOLATE_DIFF
   use q_baseflow_diff_module, only: Q_BASEFLOW_DIFF
@@ -49,7 +50,7 @@ program constitutive_boundary_unit
   character(len=256) :: context
   integer :: i,j,k,l,m,n,original_cases=0,diff_cases=0
   integer :: combinations=0,capacity_leaks=0,diff_area_defects=0,diff_capacity_defects=0,derivative_defects=0
-  integer :: violations=0, exponent_checks=0
+  integer :: violations=0, exponent_checks=0, evap_checks=0
   integer :: leaked_faces(9)=0
   type(fuse_work) :: work
 
@@ -161,6 +162,8 @@ program constitutive_boundary_unit
     enddo
   enddo
   print *, 'PASS: direct differentiable flux exponent partials, checks=',exponent_checks
+  call diff_evap_partials()
+  print *, 'PASS: differentiable evaporation storage, capacity, tension fraction and PET partials, checks=',evap_checks
   print *, 'Differentiable evaluations=',diff_cases,' area defects=',diff_area_defects, &
     ' capacity defects=',diff_capacity_defects,' derivative defects=',derivative_defects
 
@@ -175,8 +178,8 @@ program constitutive_boundary_unit
     call require(all(leaked_faces>0),'must demonstrate original overflow defect at every finite state type')
     call require(diff_area_defects==0,'differentiable area bounds')
     call require(diff_capacity_defects==0,'differentiable capacity bounds')
-    call require(derivative_defects>0,'must demonstrate dry Jacobian defect')
-    print *, 'PASS: WB3b.2a boundary characterization'
+    call require(derivative_defects==0,'differentiable dry Jacobian consistency')
+    print *, 'PASS: WB3b.2b boundary characterization'
   endif
 
 contains
@@ -436,6 +439,10 @@ contains
       call reference_power(z,MPARAM%AXV_BEXP,ref,dx)
       call near(a,1._wp-ref,'ARNO area')
       call near(work%adj%df_dS(1)%SATAREA,dx/MPARAM%MAXWATR_1,'ARNO state derivative')
+      call reference_fraction(x(1)/DPARAM%MAXTENS_1,ref,dx)
+      call near(q%EVAP_1,pet*ref,'upper evaporation value')
+      call near(work%adj%df_dS(1)%EVAP_1,pet*dx/DPARAM%MAXTENS_1,'upper evaporation state derivative')
+      call near(q%EVAP_2,0._wp,'unlimited groundwater has no evaporation')
       call reference_power(fu,MPARAM%PERCEXP,ref,dx)
       call near(q%QPERC_12,MPARAM%PERCRTE*ref,'total-water percolation')
       call near(jac(2,1),MPARAM%PERCRTE*dx/MPARAM%MAXWATR_1,'percolation state derivative')
@@ -547,11 +554,122 @@ contains
     exponent_checks=exponent_checks+1
   end subroutine check_exponent
 
+  subroutine reference_fraction(z,value,slope)
+    real(wp), intent(in) :: z
+    real(wp), intent(out) :: value,slope
+    real(wp) :: tau,a,m,l,l0
+    ! Independent scaled log-sum-exp expression.
+    tau=evap_eps/log(2._wp)
+    a=(1._wp-z)/tau
+    m=max(a,0._wp)
+    l=m+log(exp(a-m)+exp(-m))
+    l0=1._wp/tau+log(1._wp+exp(-1._wp/tau))
+    value=1._wp-l/l0
+    slope=exp(a-l)/(tau*l0)
+  end subroutine reference_fraction
+
+  subroutine diff_evap_partials()
+    ! Production storage and parameter partials, the latter at fixed physical storage. Recompute
+    ! MAXTENS_1 = FRACTEN*MAXWATR_1 for each parameter perturbation.
+    real(wp), parameter :: h=1.e-6_wp, pet=4._wp
+    real(wp), parameter :: points(*)=[0._wp,1.e-10_wp,.5_wp,1._wp-evap_eps,1._wp,1._wp+evap_eps,2._wp]
+    real(wp) :: x(2),c,r,ct,z,v,dz,qp,qm,dc,dr,du,u,q0,step
+    integer :: i
+    associate(pa=>work%par%param_adjust,pd=>work%par%param_derive,q=>work%step%flux)
+      c=pa%MAXWATR_1
+      r=pa%FRACTEN
+      ct=pd%MAXTENS_1
+      call near(ct,c*r,'derived tension capacity')
+      do i=1,size(points)
+        x=[points(i)*ct,0._wp]
+        call XTRY_2_STR(x,work%step%state1)
+        z=x(1)/ct
+        call smooth_fraction(z,evap_eps,v,dz)
+        ! Chain rule at fixed state, not at fixed relative saturation.
+        dc=-pet*z*dz/c
+        dr=-pet*z*dz/r
+        work%step%force%PET=pet
+        work%step%flux=zero_flux
+        write(context,'(a,es12.4)') 'evaporation physical storage FD, z=',z
+        work%adj%df_dS=zero_flux
+        call EVAP_UPPER_DIFF(work,.true.)
+        q0=q%EVAP_1
+        du=work%adj%df_dS(1)%EVAP_1
+        call near(du,pet*dz/ct,'evaporation chain rule')
+        u=x(1)
+        step=h*ct
+        x(1)=u+step
+        call XTRY_2_STR(x,work%step%state1)
+        call EVAP_UPPER_DIFF(work)
+        qp=q%EVAP_1
+        if(u<step) then
+          x(1)=u+2._wp*step
+          call XTRY_2_STR(x,work%step%state1)
+          call EVAP_UPPER_DIFF(work)
+          call check_evap(du,(-3._wp*q0+4._wp*qp-q%EVAP_1)/(2._wp*step))
+        else
+          x(1)=u-step
+          call XTRY_2_STR(x,work%step%state1)
+          call EVAP_UPPER_DIFF(work)
+          call check_evap(du,(qp-q%EVAP_1)/(2._wp*step))
+        endif
+        x(1)=u
+        call XTRY_2_STR(x,work%step%state1)
+
+        write(context,'(a,es12.4)') 'evaporation MAXWATR_1 FD, z=',z
+        pa%MAXWATR_1=c*(1._wp+h)
+        pd%MAXTENS_1=pa%MAXWATR_1*r
+        call EVAP_UPPER_DIFF(work)
+        qp=q%EVAP_1
+        pa%MAXWATR_1=c*(1._wp-h)
+        pd%MAXTENS_1=pa%MAXWATR_1*r
+        call EVAP_UPPER_DIFF(work)
+        qm=q%EVAP_1
+        pa%MAXWATR_1=c
+        pd%MAXTENS_1=ct
+        call check_evap(dc,(qp-qm)/(2._wp*h*c))
+
+        write(context,'(a,es12.4)') 'evaporation FRACTEN FD, z=',z
+        pa%FRACTEN=r*(1._wp+h)
+        pd%MAXTENS_1=c*pa%FRACTEN
+        call EVAP_UPPER_DIFF(work)
+        qp=q%EVAP_1
+        pa%FRACTEN=r*(1._wp-h)
+        pd%MAXTENS_1=c*pa%FRACTEN
+        call EVAP_UPPER_DIFF(work)
+        qm=q%EVAP_1
+        pa%FRACTEN=r
+        pd%MAXTENS_1=ct
+        call check_evap(dr,(qp-qm)/(2._wp*h*r))
+
+        write(context,'(a,es12.4)') 'evaporation PET FD, z=',z
+        work%step%force%PET=pet*(1._wp+h)
+        call EVAP_UPPER_DIFF(work)
+        qp=q%EVAP_1
+        work%step%force%PET=pet*(1._wp-h)
+        call EVAP_UPPER_DIFF(work)
+        qm=q%EVAP_1
+        work%step%force%PET=pet
+        call check_evap(v,(qp-qm)/(2._wp*h*pet))
+      enddo
+    end associate
+  end subroutine diff_evap_partials
+
+  subroutine check_evap(analytic,fd)
+    real(wp), intent(in) :: analytic,fd
+    call require(all(ieee_is_finite([analytic,fd])),'finite evaporation partial')
+    if(abs(analytic-fd)>1.e-9_wp+2.e-6_wp*max(abs(analytic),abs(fd))) then
+      print *, 'analytic=',analytic,' FD=',fd
+      call require(.false.,'evaporation partial')
+    endif
+    evap_checks=evap_checks+1
+  end subroutine check_evap
+
   subroutine diff_derivative_at_zero()
-    real(wp) :: x(2),g0(2),g1(2),jac(2,2),h,estimate(2)
+    real(wp) :: x(2),g0(2),g1(2),jac(2,2),h,estimate(2),v,dz
     context='differentiable zero-storage inward Jacobian'
-    ! Use zero precipitation to isolate ET and power percolation. The
-    ! perturbation lies inside the remaining ET sfrac flat interval.
+    ! Use zero precipitation and an inward perturbation at dry storage
+    ! to isolate ET and power percolation.
     h=1.e-9_wp
     x=0._wp
     call XTRY_2_STR(x,work%step%state1)
@@ -566,15 +684,9 @@ contains
     estimate=(g1-g0)/h
     call require(all(ieee_is_finite(jac)).and.all(ieee_is_finite(estimate)),'finite dry derivative')
     call near(estimate(2),jac(2,1),'inward percolation derivative')
-    call near(sum(estimate),0._wp,'legacy flat dry ET response')
-    if(.not.strict) then
-      expected_dry_et: block
-        real(wp) :: ev,c
-        c=DPARAM%MAXTENS_1
-        ev=4._wp*.5_wp*(1._wp+c/sqrt(c*c+1.e-4_wp))/c
-        call near(sum(jac(:,1)),-ev,'legacy incorrect dry ET derivative')
-      end block expected_dry_et
-    endif
+    call reference_fraction(0._wp,v,dz)
+    call near(sum(estimate),-4._wp*dz/DPARAM%MAXTENS_1,'inward dry evaporation derivative')
+    call near(sum(jac(:,1)),-4._wp*dz/DPARAM%MAXTENS_1,'analytic dry evaporation derivative')
     if(MPARAM%AXV_BEXP==.25_wp.and.MPARAM%PERCEXP==1._wp) then
       print *, 'Dry Jacobian example: analytic=',jac(:,1),' inward FD=',estimate
     endif
