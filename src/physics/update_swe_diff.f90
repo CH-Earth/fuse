@@ -1,6 +1,6 @@
 module update_swe_DIFF_MODULE
 
-  USE nrtype, only: i4b, sp                             ! variable types, etc.
+  USE nrtype, only: i4b, sp, wp                             ! variable types, etc.
   USE multiconst, only: PI                              ! PI=3.14159265...
   
   USE model_defn
@@ -11,6 +11,10 @@ module update_swe_DIFF_MODULE
 
   private
   public :: update_swe_diff
+
+  ! Existing differentiable snow area-sum tolerance, shared with setup.
+  ! The common NetCDF reader retains its historical 1.e-2 tolerance.
+  real(wp), parameter, public :: DIFF_SNOW_AF_TOL = 1.e-6_wp
 
 contains
 
@@ -190,8 +194,8 @@ contains
   ! initialize effective precip
   M_FLUX%EFF_PPT = 0._wp
 
-  ! check band rea fractions sum to 1
-  if (abs(sum(MBANDS(:)%info%AF) - 1._wp) > 1.e-6_wp) stop "Band area fractions do not sum to 1"
+  ! Defensive area-sum check (validated during model setup in the CLI).
+  if (abs(sum(MBANDS(:)%info%AF) - 1._wp) > DIFF_SNOW_AF_TOL) stop "Band area fractions do not sum to 1"
 
   ! loop through model bands
   DO ISNW=1,N_BANDS

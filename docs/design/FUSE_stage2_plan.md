@@ -1,6 +1,6 @@
 # Differentiable FUSE v2 — Stage 2: forward-model correctness
 
-**26 December 2026 · Task 2.9 validation checkpoint**
+**26 December 2026 · Task 2.10 validation checkpoint (type-only module correction)**
 
 Status: Stage 1 and Tasks 2.1–2.4a and 2.6 are complete. Task 2.6 was
 committed and pushed by the repository owner to the fork at
@@ -20,8 +20,15 @@ owner-reported macOS verification, and the owner reports committing and
 pushing it to the fork. Task 2.9 corrects the modern SCE callback
 target lifetime without changing the algorithm or any scientific
 calculation. Linux and owner-reported macOS verification passed
-(13/13 registered CTest tests on each platform). Task 2.9 is ready for
-the owner to commit. No commit or push has been performed by the assistant.
+(13/13 registered CTest tests on each platform). The owner reports
+committing and pushing Task 2.9 to the fork. Task 2.10 enforces the
+existing differentiable snow area-sum rule during model setup rather
+than during integration. Linux Release and owner-reported macOS
+verification passed (14/14 registered CTest tests on each platform),
+with the Linux focused bounds-checked Debug test also passing.
+The owner validated the final type-only module correction on macOS;
+Task 2.10 is ready for the owner to commit. No commit or push has
+been performed by the assistant.
 This note distinguishes the user's Stage 2 task numbering from the roadmap
 in design revision 0.2 (where this work is part of Stage 1, forward correctness).
 
@@ -63,7 +70,7 @@ in design revision 0.2 (where this work is part of Stage 1, forward correctness)
 | 2.8b | **Implemented; Linux and macOS verification passed:** F04 spatial queue isolation in modern original and differentiable physics. | Per-cell direct convolution and exact independent-cell parity; reordered/masked HRUs and grids; chunk and repeated-calibration parity; unchanged gamma/bypass equations. |
 | 2.8c | **Implemented; Linux and macOS verification passed:** F17 routing horizon guard; restore historical retained-length cap and clean initialization-error forwarding. | One-bin and final-bin cases, horizon exhaustion, existing minimum-mass rejection, full impulse and queue-inclusive depth balance, both physics modes and chunk parity. Unchanged thresholds, gamma normalization and routing equations. |
 | 2.9 | **Implemented; Linux and macOS verification passed:** F14 SCE callback target lifetime; add TARGET to three modern SCE driver dummies. | Sequential A/B/A context identity, mutation and cleanup; non-TARGET caller; 254 checks Release/Debug; diagnostic compile contract; unchanged actual optimizer scores, vectors, ASCII logs, and model trajectories. |
-| 2.10 (proposed) | F22 consistent differentiable snow band-area input validation. | Reject invalid differentiable inputs early; keep original-mode tolerance unless explicitly approved. |
+| 2.10 | **Implemented; Linux and macOS verification passed:** F22 differentiable snow band-area validation during setup. | Existing 1e-6 active differentiable snow area-sum requirement, original reader 1e-2 unchanged, reject invalid inputs before output with nonzero status, both layouts/precisions and chunk parity, no snow equations or area normalization. |
 | 2.11 (proposed) | Stage 2 closeout and reference capture. | Review unresolved findings and scope; preserve historical reference data. |
 | Further audit checkpoints before certifying forward foundation | F03 original canopy carry, F04 per-cell delay isolation, F14 SCE target lifetime, F22 band-area tolerance; F05/F06/F12/F13 accepted-step, ARNO and clamp issues. | Canopy pulse/dry PET, multi-cell reversed-order/masked runs, repeated in-process evaluation, band-area tests. The conservative two-store solve and endpoint law are separate scientific/numerical design stages under revision 0.2; do not conflate selection with solver correctness. |
 
@@ -1293,3 +1300,213 @@ commit and push to the fork. No source changes were made after validation.
   Review and stage this plan update with the four Task 2.9 patch files
   before the owner commits and pushes to the fork. Next scheduled review:
   Task 2.10 (F22, differentiable snow band-area validation).
+
+
+## Task 2.10 — F22: differentiable snow band-area validation
+
+### Decision and provenance
+
+- The owner reports Task 2.9 committed and pushed after 13/13 macOS
+  CTest tests passed. For 2.10 the owner approved a minimal
+  differentiable-snow-only correction; original FUSE behavior and
+  equations must remain unchanged. No assistant commit or push.
+- Live HTTPS read-only revision verification of the fork was blocked by
+  a certificate-chain error; TLS verification was not disabled. The
+  working baseline was reconstructed from verified Task 2.6 commit
+  `61c315ae670bfde30a9c67d69e62db94a2b7efd1` plus the delivered,
+  previously verified 2.8a, 2.8b, 2.8c and 2.9 patches and the
+  owner-validated 2.9 plan. All thirteen touched source/test/doc paths
+  were compared to the Task 2.9 verification tree, byte for byte.
+  Submodule revisions are unchanged. This establishes the tested
+  content, not the unavailable latest fork commit hash. The new patch
+  was also checked and applied in a separate clean reconstruction; all
+  seven initially changed files matched the first verified candidate.
+  The subsequent module-placement correction reduces the code patch to
+  six files (see addendum below); both the full and follow-up patches
+  were independently checked and applied to the appropriate source.
+  The type module now matches the Task 2.9 source exactly.
+- Historical FUSE at `3df37245c30a9ec7227d92b7ff33242ab937f862`,
+  historical controls and saved regression references were not edited.
+  No reference promotion. Separate plan replacement is provided so
+  owner-local documentation edits do not block the code patch.
+
+### Audit and expected changes
+
+The shared reader in `netcdf/read_elevbands.f90` uses the historical
+absolute sum tolerance (1e-2); the differentiable snow kernel in
+`physics/update_swe_diff.f90` already imposes 1e-6 and previously issued
+a character STOP during integration. The historical original snow
+implementation does not impose this stricter threshold. The supplied
+valid lumped and distributed elevation-band inputs already satisfy the
+stricter criterion. Because band areas are time invariant, the stricter
+rule belongs in model setup once the snow model and physics mode are
+known. The defect is inconsistent failure timing and status, not the
+choice of tolerance or any snow balance equation. Expected change:
+active differentiable temperature-index snow cases outside 1e-6
+that formerly reached integration now reject before output creation
+with a nonzero exit status. All valid cases and original/no-snow
+behavior should be unchanged.
+
+### Reproduction before correction
+
+New `snow_band_areas.R` cases use separate deterministic 24-step
+NetCDF fixtures for rank-2 HRU and rank-3 grid band-area arrays
+(float and double). They include representable sums immediately
+inside/outside the threshold, loose sums 0.995 and 1.005, a masked cell
+with zero total area, zero-area individual bands, one band, original
+and snow-disabled paths, and the shared reader's existing rejections
+at sums 0.98/1.02. They exercise full and chunk-7 runs and SCE.
+With the fresh unmodified Task 2.9 Release executable: **24 PASS,
+7 FAIL**. Six differentiable fixed-parameter runs and one SCE
+run stopped with status zero, without a Done marker and after writing
+files (two NetCDF products per fixed-parameter run; parameter NetCDF
+and optimizer ASCII for SCE). The message was the kernel's character
+STOP: Band area fractions do not sum to 1. Both historical-mode and
+snow-disabled success cases retained their outputs.
+
+### Minimal implementation
+
+- In `physics/update_swe_diff.f90`, name the unchanged WP value
+  `DIFF_SNOW_AF_TOL = 1.e-6_wp` as a public, immutable algorithm constant
+  for use in both the setup and the existing defensive kernel check.
+  The setup routine imports it directly from `update_swe_diff_module`.
+  This is the final placement after the owner requested that
+  `types/multibands_types.f90` contain type definitions only.
+- In `driver/setup_model_definition.f90`, after model/physics-mode
+  selection and before state/output definitions, validate the
+  sum of stored band fractions for every unmasked local land unit
+  only when physics is differentiable and snow is temperature-index.
+  On failure, propagate an error through existing setup/error-stop
+  handling. Include the cell indices (global y offset), full-precision
+  sum and tolerance in the diagnostic.
+- The existing defensive kernel check uses the named constant; no
+  change to the inequality, threshold, numerical precision,
+  snow equations, weighting, lapse/precipitation corrections,
+  state convention, shared reader, or original kernel.
+- Register the new R test and document the two tolerances and mode
+  applicability in the user guide and regression README. Do not
+  normalize input fractions.
+
+### Verification — Linux
+
+Native GNU Fortran 14.2.0/CMake 3.31.6/R 4.5.0, serial FUSE with
+NetCDF, Release. The final `ctest --test-dir cmake-build
+--output-on-failure -j 4` passed **14/14** tests (48.82 s).
+Targeted test: **31 PASS, 0 FAIL**. All seven formerly late
+failures now exit 1 before producing any parameter, trajectory or
+optimizer ASCII output. Four existing reader rejections match
+exactly. The other sixteen successful cases have identical
+saved arrays against the fresh baseline, including parameter and
+statistic arrays. Input NetCDF fixtures and represented sums
+are identical. The independent flat-elevation weighted SWE
+and corrected precipitation/snow ledger agree within
+9.266e-7 mm (both maxima 9.26513671117846e-7 mm); this includes
+the unnormalized near-boundary weights. The valid SCE fit and
+parameter replay agree. The final targeted Release reruns against
+both binaries reproduce the earlier arrays, ledgers and statuses
+exactly.
+
+Strict numerical verification against verified Task 2.9 outputs
+and the fresh baseline:
+
+- Full strict regression: 102 PASS, one unchanged historical
+  original FUSE phase-equality XFAIL, no FAIL/DIFF in both base
+  and candidate. All 103 daily RDS and all raw saved parameter/
+  statistic arrays are exactly equal across the three runs.
+- Independent exact comparison (not only tolerance-based regression):
+  356 successful/unchanged NetCDF files and 23,387 arrays across
+  physics-mode, precipitation-phase/transfer, objective-metric,
+  routing-reset, routing-cells and snow-band tests. Eleven
+  successful SCE parameter/statistic files and optimizer ASCII
+  outputs are exact, with 38 callbacks in both baseline and candidate.
+  Incomplete baseline failure products are retained as defect
+  evidence, not used as successful trajectories.
+- Network case: full and chunks 1, 7, 31 exactly equal to prior
+  verified Task 2.9 network arrays (flows, observations, time,
+  parameter/statistic outputs).
+- Supplementary Debug build: bounds checking, floating-point traps
+  and backtrace enabled. Initial exact full/chunk parameter
+  comparisons exposed a non-deterministic `maxnum_iter` statistic
+  in both pre-fix and post-fix binaries: `prelim/init_stats.f90`
+  never initializes `work%run%stats%MAXNUM_ITERNS` before the
+  maximum operation in `runtime/run_statistics.f90`. Only that
+  diagnostic differed; all trajectory arrays and other statistics
+  matched exactly. This is a pre-existing Task 2.5a concern, not
+  a scientific snow difference. Respect the explicit 2.5a skip:
+  no production change to numerical statistics. Retain all raw
+  arrays in the new test, but exclude that one undefined diagnostic
+  from its full/chunk assertion. With the final assertion, Debug
+  reproduction is 24 PASS/7 expected FAIL, and candidate is
+  31 PASS/0 FAIL. Release independent comparison still includes
+  every variable, including this statistic. No full Debug suite
+  certification is claimed.
+
+### Limits and closeout
+
+- Validation is of the existing area-sum tolerance only. It is not
+  comprehensive band-file validation (negative/NaN individual
+  fractions, dimension consistency, elevation validity and weighted
+  elevation operations in the common reader remain separate issues).
+  A valid zero-area band is permitted; a masked cell is not tested
+  against the strict threshold. The shared reader can still reject
+  an invalid band sum before model selection in either mode.
+- Direct future callers of the differentiable snow kernel that
+  bypass normal CLI setup still encounter its existing defensive
+  STOP; changing that call contract is out of scope. MPI, gradient
+  interfaces, arbitrary compiler/architecture behavior, and long-run
+  optimizer interface concerns documented in 2.9 are not certified.
+- The patch is applied to the verified reconstructed Task 2.9
+  content. The owner reports that all tests pass on macOS after applying
+  the final type-module correction (14 registered tests expected);
+  macOS validation is complete. Review and stage this final plan
+  with the six code-patch files before committing to the fork.
+- Next: Task 2.11, Stage 2 closeout and reference capture. Review
+  completed and deliberately deferred findings, preserve existing
+  historical reference data and keep remaining scientific changes
+  separate. No additional production source changes made for
+  closeout here.
+
+
+### Addendum — owner-requested module-placement correction
+
+The owner noted that `multibands_types` should contain type definitions
+only. Agreed: the existing differentiable snow tolerance belongs to
+the differentiable snow algorithm, not its data structures. The final
+implementation declares the immutable WP PARAMETER in
+`update_swe_diff_module` and imports it in the setup validator.
+The `multibands_types.f90` file is restored byte for byte to Task 2.9;
+no new stored data or constant in that type module. The same value,
+comparison, gate, feedback, defensive check and tests are retained.
+There is no scientific change.
+
+Both the small follow-up patch (for an already-applied first 2.10
+patch) and the revised full patch (for clean Task 2.9) pass
+`git apply --check` and application in the appropriate reconstructed
+worktrees. Corresponding changed files are byte-identical, and
+`git diff --check` passes. The full code patch now contains six files.
+
+Reverification: Release and Debug builds passed; full Release CTest
+**14/14** (78.66 s); targeted Release and bounds-checked Debug each
+**31/31**. All 27 process statuses and rejection diagnostics, all
+31 test statuses, ledgers, sixteen successful RDS files, 31 targeted
+raw NetCDF files and SCE ASCII output are exactly equal to the
+first verified 2.10 candidate. Fresh full strict regression again
+has 102 PASS, one unchanged historical XFAIL, zero FAIL/DIFF; all
+103 daily RDS and raw parameter/statistic arrays exactly match the
+first candidate. The first verification archive is preserved as
+evidence of the initial implementation, with the relocation results
+and comparison script in the separate type-cleanup verification
+addendum. No reference promotion, commit or push by the assistant.
+Do not carry the old type-module modification into the owner's commit.
+
+
+### macOS validation checkpoint — 26 December 2026
+
+The owner reports all tests pass after the final type-only module
+correction. Record the expected full registered macOS suite as 14/14
+passed (owner report; detailed CTest transcript and timing not supplied).
+Linux verification and exact-output comparisons above remain unchanged.
+The six corrected patch files plus this plan are ready for the owner's
+commit on `feature/differentiable-v2`. The type-only module and
+historical references remain unchanged. No assistant commit or push.
+Next task: 2.11, Stage 2 closeout and reference capture.

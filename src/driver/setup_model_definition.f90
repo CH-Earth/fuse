@@ -34,6 +34,8 @@ contains
   ! routines and are copied into the explicit FUSE data structures
   ! (info, work, and domain) during setup.
   USE model_defn, only: NSTATE             ! number of state variables
+  use model_defn, only: SMODL
+  use model_defnames, only: iopt_temp_index
   USE multiparam, only: NUMPAR             ! number of paramters for the current model
   USE multiparam, only: LPARAM             ! list of model parameters
   USE multiparam, only: MAXN               ! maximum number of function evaluations in SCE -- used for NUMPSET
@@ -78,6 +80,13 @@ contains
   ! Validate the physics pathway before allocating work or creating output files.
   call validate_physics_mode(info, err, cmessage)
   if (err/=0)then; message=trim(message)//trim(cmessage); return; endif
+
+  ! Preserve the common reader's historical tolerance. Enforce the stricter
+  ! existing snow-kernel requirement only for active differentiable snow.
+  if (info%config%physics_mode == "differentiable" .and. SMODL%iSNOWM == iopt_temp_index) then
+    call validate_diff_snow_band_areas(info, domain, err, cmessage)
+    if (err/=0)then; message=trim(message)//trim(cmessage); return; endif
+  endif
 
   ! Define list of states and fluxes for the current model
   ! NOTE: these definitions are global, so OK to be stored in a shared module
@@ -184,5 +193,34 @@ contains
     err = 0
     if (isPrint) print '(A)', "Physics mode = "//trim(info%config%physics_mode)
   end subroutine validate_physics_mode
+
+  ! Band areas are invariant over all time steps and calibration trials.
+  ! Check the same unmasked land units used by the snow kernel before any
+  ! parameter or time-series file is created. Do not normalize the input.
+  subroutine validate_diff_snow_band_areas(info, domain, err, message)
+    use update_swe_diff_module, only: DIFF_SNOW_AF_TOL
+    type(fuse_info), intent(in) :: info
+    type(domain_data), intent(in) :: domain
+    integer(i4b), intent(out) :: err
+    character(*), intent(out) :: message
+    integer(i4b) :: i,j
+    real(wp) :: afsum
+
+    err = 0
+    message = ''
+    do j=1,info%space%ny_local
+      do i=1,info%space%nx_local
+        if (domain%elev_mask(i,j)) cycle
+        afsum = sum(domain%bands_info(i,j,:)%AF)
+        if (abs(afsum-1._wp) > DIFF_SNOW_AF_TOL) then
+          err = 20
+          write(message,'(a,i0,a,i0,a,es24.16e3,a,es12.4e3)') &
+            'differentiable snow area fractions: (i,j)=(', i, ',', info%space%y_start_global+j-1, &
+            ') sum=', afsum, ' tol=', DIFF_SNOW_AF_TOL
+          return
+        endif
+      enddo
+    enddo
+  end subroutine validate_diff_snow_band_areas
 
 end module setup_model_definition_MODULE

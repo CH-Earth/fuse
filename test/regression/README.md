@@ -426,3 +426,27 @@ This rejects non-TARGET actual arguments and accepts the corrected
 driver. It is not evidence of a runtime crash in the original build.
 The test does not establish concurrent calibration or general FUSE
 reentrancy, optimizer convergence, or MPI correctness.
+
+### Task 2.10 — differentiable snow area-sum validation
+
+`snow_band_areas` exercises the existing 1e-6 differentiable snow area-sum
+rule during setup (not during the simulation). The historical shared
+reader still uses 1e-2. Tests use actual stored float/double NetCDF
+weights near both tolerance boundaries, one band, zero-area bands, an
+excluded masked cell, rank-2 HRU and rank-3 gridded fixtures, and invalid
+non-first cells. Original and snow-disabled cases preserve the reader
+tolerance. Invalid differentiable snow inputs must exit nonzero with
+actual sum, tolerance and cell indices, before parameter, time-series or
+optimizer ASCII output is created (including SCE). For successful
+simulations the script checks exact full/chunk output arrays and a
+flat-elevation weighted SWE and precipitation ledger without changing
+the weights. The chunk comparison retains but excludes only the
+pre-existing undefined `maxnum_iter` statistic (not initialized by
+`init_stats`); all trajectory arrays and other parameter/statistic
+arrays are checked exactly. A short valid snow SCE run is replayed
+with its stored parameter vector. The independent Release saved-array
+comparison against the pre-fix executables includes every saved array
+and is separate from this CTest.
+
+This is a tolerance/lifecycle correction only, not comprehensive
+individual-area/elevation validation or a snow physics change.
