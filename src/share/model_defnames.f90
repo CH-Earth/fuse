@@ -43,6 +43,13 @@ integer(I4B), parameter ::  iopt_TENS1A = 9001, &
 ! ------------------------------------------
 contains
 ! ------------------------------------------
+pure logical function sac_percolation_compatible(arch2) result(compatible)
+! SAC lower-zone demand requires a finite physical storage capacity.
+! MAXWATR_2 is only a reference scale for unlimited groundwater.
+integer(I4B), intent(in) :: arch2
+compatible = (arch2 == iopt_tens2pll_2 .or. arch2 == iopt_fixedsiz_2)
+end function sac_percolation_compatible
+! ------------------------------------------
 elemental function desc_str2int(name)result(res)
 ! Purpose: Converts a string description into its corresponding integer value.
 implicit none

@@ -415,6 +415,39 @@ if(BUILD_TESTING AND NOT FUSE_MPI)
   add_dependencies(storage_floor_unit fuse_version)
   add_test(NAME storage_floor_unit COMMAND storage_floor_unit)
   set_tests_properties(storage_floor_unit PROPERTIES LABELS process)
+  # Soil constitutive laws at physical state boundaries, without integration.
+  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/constitutive-boundary-test-modules")
+  add_executable(constitutive_boundary_unit
+    src/numrec/nrtype.f90 src/share/multiconst.f90 src/numrec/nr.f90 src/numrec/nrutil.f90
+    src/numrec/gammp.f90 src/numrec/gammln.f90 src/numrec/gcf.f90 src/numrec/gser.f90
+    src/share/fuse_globaldata.f90 src/share/model_numerix.f90
+    src/types/model_defn_types.f90 src/share/model_defn_data.f90 src/share/model_defnames.f90
+    src/types/multiparam_types.f90 src/share/multiparam_data.f90
+    src/types/multistate_types.f90 src/share/multistate_data.f90
+    src/types/multiforce_types.f90 src/share/multiforce_data.f90
+    src/types/multi_flux_types.f90 src/share/multi_flux_data.f90
+    src/types/multibands_types.f90 src/types/multiroute_types.f90 src/types/multistats_types.f90
+    src/types/work_types.f90
+    src/prelim/assign_stt.f90 src/prelim/bucketsize.f90 src/prelim/mean_tipow.f90 src/prelim/qbsaturatn.f90
+    src/util/xtry_2_str.f90 src/util/str_2_xtry.f90
+    src/physics_orig/mod_derivs.f90 src/physics_orig/mstate_eqn.f90
+    src/physics_orig/qsatexcess.f90 src/physics_orig/evap_upper.f90 src/physics_orig/evap_lower.f90
+    src/physics_orig/qinterflow.f90 src/physics_orig/qpercolate.f90 src/physics_orig/q_baseflow.f90
+    src/physics_orig/q_misscell.f90 src/solver_orig/logismooth.f90
+    src/physics/smoothers.f90 src/physics/mstate_rhs_diff.f90
+    src/physics/qsatexcess_diff.f90 src/physics/evap_upper_diff.f90 src/physics/evap_lower_diff.f90
+    src/physics/qinterflow_diff.f90 src/physics/qpercolate_diff.f90 src/physics/q_baseflow_diff.f90
+    src/physics/q_misscell_diff.f90 src/physics/mod_derivs_diff.f90
+    test/regression/constitutive_boundary_unit.f90)
+  set_target_properties(constitutive_boundary_unit PROPERTIES
+    Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/constitutive-boundary-test-modules")
+  target_include_directories(constitutive_boundary_unit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+  add_dependencies(constitutive_boundary_unit fuse_version)
+  # Default reproduces specific known defects; strict mode is opt-in until WB3b.2b/2c.
+  add_test(NAME constitutive_boundary_unit
+    COMMAND "${CMAKE_COMMAND}" "-DEXE=$<TARGET_FILE:constitutive_boundary_unit>"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ConstitutiveBoundaryTest.cmake")
+  set_tests_properties(constitutive_boundary_unit PROPERTIES LABELS process)
   find_program(RSCRIPT Rscript)
   if(RSCRIPT)
     function(fuse_test name script label)

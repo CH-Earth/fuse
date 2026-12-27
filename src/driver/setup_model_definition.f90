@@ -150,6 +150,15 @@ contains
 
     err = 20
     message = "validate_physics_mode/"
+    ! Apply the same structural compatibility rule to both physics paths.
+    ! Keep the historical enumeration in UNIQUEMODL/SELECTMODL unchanged.
+    if (SMODL%iQPERC == iopt_perc_lower) then
+      if (.not. sac_percolation_compatible(SMODL%iARCH2)) then
+        message=trim(message)//"SAC percolation (perc_lower) requires a finite-capacity groundwater reservoir "// &
+                "(tens2pll_2 or fixedsiz_2); got "//trim(desc_int2str(SMODL%iARCH2))
+        return
+      endif
+    endif
     select case (info%config%physics_mode)
     case ("original")
       ! Preserve the original solver family and existing decision combinations.

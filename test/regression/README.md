@@ -575,3 +575,66 @@ The process test saves `status.csv` and, in each of `parallel/` and
 `single/`, `reservoir_ledger.csv`, `tail_summary.csv`, `daily.rds`,
 WB2 summaries, controls, logs and output NetCDFs. Temporary copied forcing
 files are deleted after each run.
+
+## WB3b.2a: constitutive-function boundary characterization
+
+SAC lower-zone percolation (`perc_lower`) requires finite groundwater
+capacity. The common model setup validates this for both physics modes,
+before output files or optimizer callbacks are created. The permissible
+lower architectures for this check are `tens2pll_2` and `fixedsiz_2`.
+The historical model enumeration/IDs are unchanged. The four new
+`sac_reject_*` cases in `physics_mode.R` require a nonzero exit and a
+specific diagnostic for both unlimited architectures and both modes.
+This does not expand the differentiable allowlist.
+
+The native `constitutive_boundary_unit` calls the production
+`MOD_DERIVS` and `MOD_DERIVS_DIFF` routines with explicit physical states.
+It does not run Newton iterations, call `FIX_STATES` or apply a storage
+floor. It exercises:
+
+* All selectable original soil combinations, subject to the existing
+  structural exclusions and the new SAC rule, and the active
+  differentiable two-store configuration.
+* Every corner of each original soil storage box, and one coordinate at
+  a time at dry, nearly dry, interior, nearly full and full states.
+  Test the single-store field-capacity threshold from both sides and
+  legal unlimited groundwater above its reference scale.
+* Nonnegative and finite fluxes, bounded saturated fraction, available
+  PET, dry donor withdrawals, individual-store and layer balances, and
+  capacity tendencies. Include fractional SAC demand at dry and full
+  lower storage.
+* Differentiable ARNO exponents 0.001, 0.25, 1, 2.127 and 3, drainage
+  powers 1 and 2, multiple forcing combinations and a dry inward
+  finite-difference Jacobian comparison.
+
+A baseline PASS requires the specific WB3a defects to be reproduced.
+The original full-face tendency must match the independent logistic
+residual formula, and all finite state types must exhibit the defect.
+The differentiable area must match the historical formula and the dry
+Jacobian must match its known incorrect value, while an inward difference
+confirms the flat response. CTest checks both process status and the final
+completion marker, so a bare STOP in an inherited routine cannot pass.
+
+From the repository root (reuse the configured build, which writes
+executables to bin/):
+
+```sh
+cmake --build cmake-build-wb1 --parallel 8
+ctest --test-dir cmake-build-wb1 -R '^(constitutive_boundary_unit|physics_mode|storage_floor(_unit)?)$' --output-on-failure
+```
+
+The same native test has a strict mode for the subsequent corrections:
+
+```sh
+bin/constitutive_boundary_unit --require-admissibility
+```
+
+At WB3b.2a this command is expected to return 1 and report counted
+violations, not crash or terminate early. Once the constitutive corrections
+and dry derivative correction are in place, require it to pass and switch
+CTest to strict mode. Keep the WB3a full-step regression separate until
+the solver and state-update changes land.
+
+This is a sampled soil boundary test, not a proof over all parameters,
+nor a snow, canopy, routing, discrete integration or sensitivity test.
+Those components retain their dedicated process/balance regressions.

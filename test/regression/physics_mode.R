@@ -196,6 +196,17 @@ try_test("reference_control_equivalence",{
   record("reference_control_equivalence","PASS","only exact canonical original can be normalized")
 })
 try_test("unsupported_store",run("unsupported_store",cases$anchor,1L,reject="requires onestate_1"))
+# WB3b.2a: SAC demand must have a finite lower-zone capacity. Check the
+# common compatibility rule before the differentiable allowlist, and
+# before parameter/output files or optimizer callbacks are created.
+for (arch in c("unlimfrc_2","unlimpow_2")) {
+  cfg <- modifyList(cases$sac,list(tuple=sub("tens2pll_2",arch,cases$sac$tuple,fixed=TRUE)))
+  for (mode in 0:1) {
+    id <- paste0("sac_reject_",arch,"_",mode)
+    try_test(id,run(id,cfg,mode,reject=paste0(
+      "SAC percolation (perc_lower) requires a finite-capacity groundwater reservoir (tens2pll_2 or fixedsiz_2); got ",arch)))
+  }
+}
 try_test("ignore_legacy_integrator",{
   z <- run("ignore_legacy_integrator",modifyList(p,list(method=3,adaptive=1,minutes=90)),1L)
   stopifnot(identical(z$vals,d$vals),identical(read_params(dirname(z$params)),read_params(dirname(d$params))))
