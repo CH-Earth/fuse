@@ -122,9 +122,9 @@ contains
   info%config%nSets = NUMPSET
 
   ! define NetCDF files
-  CALL DEF_PARAMS(info%config%nSets, info%config%physics_mode)  ! define model parameters
+  CALL DEF_PARAMS(info%config%nSets, info%config%physics_mode, info%config%diff_solver)  ! define model parameters
   CALL DEF_OUTPUT(info, domain)       ! define model output time series (nPar used for parameter derivatives)
-  CALL DEF_SSTATS()                   ! define summary statistics (REDEF)
+  CALL DEF_SSTATS(info%config%diff_solver%backend)                   ! define summary statistics (REDEF)
 
   ! get parameter bounds and random numbers
   ALLOCATE(APAR(NUMPAR),BL(NUMPAR),BU(NUMPAR))
@@ -163,8 +163,7 @@ contains
     case ("original")
       ! Preserve the original solver family and existing decision combinations.
     case ("differentiable")
-      ! The existing differentiable Newton solve requires a state Jacobian
-      ! and advances one full forcing interval, not the original substep integrator.
+      ! Both soil backends share the forcing interval limit and structure.
       if (info%config%diff_solver%max_timestep_minutes/(24._wp*60._wp) < info%time%deltim_days) then
         message=trim(message)//"differentiable physics requires max timestep >= forcing interval"
         return
@@ -196,6 +195,8 @@ contains
     end select
     err = 0
     if (isPrint) print '(A)', "Physics mode = "//trim(info%config%physics_mode)
+    if (isPrint.and.info%config%physics_mode=="differentiable") &
+      print '(A)', "Soil solver = "//trim(info%config%diff_solver%backend)
   end subroutine validate_physics_mode
 
   ! Band areas are invariant over all time steps and calibration trials.

@@ -290,7 +290,8 @@ target_link_libraries(fuse_core PUBLIC
   "${NETCDF_C_LIBRARY}")
 
 if(FUSE_SUNDIALS)
-  target_sources(fuse_core PRIVATE src/physics/cvodes_solver.f90)
+  target_compile_definitions(fuse_core PRIVATE FUSE_HAS_CVODES)
+  target_sources(fuse_core PRIVATE src/physics/cvodes_solver.f90 src/physics/cvodes_soil.f90)
   target_link_libraries(fuse_core PUBLIC sundials_fcvodes_mod_static sundials_cvodes_static)
 endif()
 

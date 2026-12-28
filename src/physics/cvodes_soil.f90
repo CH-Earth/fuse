@@ -1,26 +1,28 @@
-! Serial, test-only adapter for the differentiable two-store fixture.
+! Serial adapter for the differentiable two-store structure.
 ! SMODL, CSTATE and DPARAM (used by XTRY_2_STR) stay fixed during a solve.
-module cvodes_soil_reference
+module cvodes_soil_module
   use iso_c_binding
   use ieee_arithmetic, only: ieee_is_finite
   use fsundials_core_mod, only: N_Vector, FN_VGetArrayPointer
   use nrtype, only: wp
   use work_types, only: fuse_work
-  use cvodes_solver_module, only: integrate_cvodes
+  use cvodes_solver_module, only: integrate_cvodes, cvodes_work
+  use info_types, only: differentiable_solver_config
+  use model_defn, only: nstate,cstate
+  use model_defnames, only: iopt_watr_1,iopt_watr_2
   use soil_evaluate_module, only: evaluate_soil
   use soil_integration_module, only: begin_soil_trial, reset_soil_trial, soil_result, soil_converged
   use overshoot_module, only: get_bounds
   use xtry_2_str_module, only: XTRY_2_STR
   implicit none
   private
-  public :: solve_sequence, callback_counts, retry_trial
+  public :: solve_cvodes_trial, solve_sequence, callback_counts, retry_trial
   type callback_counts
     integer :: rhs=0, quad=0, retry=0
   end type
   type interval_data
     type(fuse_work) :: base, trial
     type(callback_counts) :: calls
-    logical :: inject_failure=.false.
   end type
 contains
   ! Keep finite-difference probes at capacity possible, but avoid feeding
@@ -65,7 +67,7 @@ contains
       d%calls%rhs=d%calls%rhs+1
     endif
     rc=-1
-    if (d%inject_failure.or..not.all(ieee_is_finite(x))) return
+    if (d%base%step%flux%eff_ppt<0._wp.or..not.all(ieee_is_finite(x))) return
     ! Reject negative trial states recoverably. Do not clip the solution.
     ! Allow positive numerical Jacobian probes just above upper capacity.
     if (retry_trial(d%base,x)) then
@@ -86,14 +88,43 @@ contains
     if (all(ieee_is_finite(v))) rc=0
   end function
 
-  subroutine solve_sequence(cell,x0,edge,rain,pet,tol,result,calls,flag,msg,fail_at)
+  subroutine solve_cvodes_trial(cell,solver,dt,result)
+    type(fuse_work), intent(in) :: cell
+    type(differentiable_solver_config), intent(in) :: solver
+    real(wp), intent(in) :: dt
+    type(soil_result), intent(out) :: result
+    type(soil_result) :: interval(1)
+    type(callback_counts) :: calls(1)
+    integer(c_int) :: flag
+    character(200) :: msg
+    result%message='CVODES requires ordered WATR_1, WATR_2'
+    if (nstate/=2) return
+    if (cell%step%flux%eff_ppt<0._wp) then
+      result%message='CVODES: negative effective precipitation'
+      return
+    endif
+    if (cstate(1)%isname/=iopt_watr_1.or.cstate(2)%isname/=iopt_watr_2) return
+    call solve_sequence(cell,cell%num%x0,[0._wp,dt],[cell%step%flux%eff_ppt],[cell%step%force%pet], &
+      solver%cvodes_rtol,interval,calls,flag,msg,solver%cvodes_atol,solver%cvodes_qatol)
+    if (flag/=0) then
+      result%message='CVODES: '//trim(msg)
+      result%stats%rhs_calls=calls(1)%rhs
+      result%stats%max_iterations=-1
+      return
+    endif
+    result=interval(1)
+  end subroutine
+
+  subroutine solve_sequence(cell,x0,edge,rain,pet,tol,result,calls,flag,msg,atol,qatol)
     type(fuse_work), intent(in) :: cell
     real(wp), intent(in) :: x0(2),edge(:),rain(:),pet(:),tol
     type(soil_result), intent(out) :: result(:)
     type(callback_counts), intent(out) :: calls(:)
     integer(c_int), intent(out) :: flag
     character(*), intent(out) :: msg
-    integer, optional, intent(in) :: fail_at
+    real(wp), optional, intent(in) :: atol,qatol
+    real(wp) :: state_tol,quad_tol
+    type(cvodes_work) :: stats(size(rain))
     type(interval_data), allocatable, target :: ctx(:)
     type(c_ptr) :: handles(size(rain))
     real(wp) :: x(2,size(rain)),a(9,size(rain)),lo(2),hi(2),start(2),g(2),dt
@@ -112,12 +143,15 @@ contains
       ctx(i)%base%step%flux%eff_ppt=rain(i)
       ctx(i)%base%step%force%pet=pet(i)
       call begin_soil_trial(ctx(i)%base,ctx(i)%trial)
-      if (present(fail_at)) ctx(i)%inject_failure=(i==fail_at)
       ! Fortran 2008 opaque scalar TARGET. Only Fortran dereferences this
       ! address, as the identical type. No allocation moves until return.
       handles(i)=c_loc(ctx(i))
     enddo
-    call integrate_cvodes(soil_rhs,soil_quad,handles,edge,x0,tol,tol*.01_wp,tol*.01_wp,x,a,flag,msg)
+    state_tol=tol*.01_wp
+    quad_tol=state_tol
+    if (present(atol)) state_tol=atol
+    if (present(qatol)) quad_tol=qatol
+    call integrate_cvodes(soil_rhs,soil_quad,handles,edge,x0,tol,state_tol,quad_tol,x,a,flag,msg,stats)
     calls=ctx%calls
     if (flag/=0) return
     do i=1,n
@@ -141,6 +175,16 @@ contains
         r%flux=w%step%flux    ! retain endpoint SATAREA (fraction)
         r%dt=dt
         r%stats%rhs_calls=calls(i)%rhs
+        r%stats%jac_calls=int(stats(i)%jac)
+        r%stats%accepted=int(stats(i)%steps)
+        r%stats%rejected=int(stats(i)%errors+stats(i)%quad_errors)
+        r%stats%nonconverged=int(stats(i)%nonlinear_failures)
+        r%stats%max_iterations=-1
+        r%flux%cv_steps=r%stats%accepted
+        r%flux%cv_rhs=r%stats%rhs_calls
+        r%flux%cv_jac=r%stats%jac_calls
+        r%flux%cv_errors=r%stats%rejected
+        r%flux%cv_failures=r%stats%nonconverged
         associate(b=>r%amount,f=>r%flux)
           b%eff_ppt=a(1,i)
           b%qsurf=a(2,i)

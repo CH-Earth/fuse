@@ -10,7 +10,7 @@ program cvodes_soil_unit
   use assign_stt_module, only: ASSIGN_STT
   use soil_integration_module, only: soil_result,soil_failed,soil_converged
   use soil_evaluate_module, only: evaluate_soil
-  use cvodes_soil_reference
+  use cvodes_soil_module
   implicit none
   type(FLUXES), parameter :: zero_flux=FLUXES( &
     EVAP_0=0._wp,PIN0=0._wp,PTHRU=0._wp,EFF_PPT=0._wp, &
@@ -90,7 +90,7 @@ program cvodes_soil_unit
   call require(again(2,1)>400._wp.and.again(9,1)>0._wp,'groundwater above reference scale')
   call solve_sequence(cell,[-1._wp,0._wp],edge,rain,pet,1.e-8_wp,result,calls,flag,msg)
   call require(flag/=0.and.all(result%status==soil_failed),'negative initial storage')
-  call solve_sequence(cell,dry,edge,rain,pet,1.e-8_wp,result,calls,flag,msg,fail_at=3)
+  call solve_sequence(cell,dry,edge,[rain(:2),-1._wp,rain(4:)],pet,1.e-8_wp,result,calls,flag,msg)
   call require(flag<0.and.index(msg,'interval 3')>0.and.calls(2)%quad>0,'late callback failure')
   call require(all(result%status==soil_failed),'partial result after failure')
   call run(cell,dry,1.e-8_wp,again)

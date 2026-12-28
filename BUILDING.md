@@ -40,7 +40,7 @@ with `-DCMAKE_Fortran_COMPILER=/path/to/gfortran`. Set
 pkg-config supplies optional hints. Static-only NetCDF stacks may need extra
 transitive libraries and have not been validated.
 
-## Optional SUNDIALS infrastructure
+## Optional CVODES soil solver
 
 The default is `FUSE_SUNDIALS=OFF`. With ON, CMake builds the pinned
 SUNDIALS v7.4.0 submodule using a C compiler and the FUSE Fortran compiler.
@@ -52,7 +52,7 @@ both sets of executables available without replacing `bin/fuse.exe`.
 ```bash
 git submodule update --init -- external/toml-f external/mizuRoute external/sundials
 for mode in OFF ON; do
-  b="$PWD/cmake-build-wb3b3d-$mode"
+  b="$PWD/cmake-build-wb3b3e-$mode"
   cmake -S . -B "$b" -DCMAKE_BUILD_TYPE=Release -DFUSE_SUNDIALS="$mode" \
     -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$b/bin" || break
   cmake --build "$b" --parallel 4 || break
@@ -60,11 +60,59 @@ for mode in OFF ON; do
 done
 ```
 
-The enabled build adds `cvodes_unit`, `cvodes_soil_unit` and `ida_smoke` under the
-`sundials` label. Both CVODES tests deliberately fail a callback and
-verify recovery. Verbose output can include expected CVODES errors at
-t=1 (manufactured problem) and t=1.25 (soil problem). The IDA test is a separate executable. FUSE continues
-to use its existing model solvers. No new runtime setting is available yet.
+Enabling the build option leaves the default physics and solver unchanged.
+For a differentiable two-store run, edit the existing TOML sections. Keep
+the other model keys in place and avoid duplicate table headers.
+
+```toml
+[model]
+physics_mode = "differentiable"
+
+[differentiable_solver]
+backend = "cvodes"
+cvodes_rtol = 1.0e-8
+cvodes_atol = 1.0e-10
+cvodes_qatol = 1.0e-10
+```
+
+The three optional tolerances above are the defaults. Relative tolerance
+is shared. The absolute tolerances apply to storage and integrated water
+amounts respectively (mm). All must be finite and positive. Remove
+`err_iter_func` and `err_iter_dx` when selecting CVODES. To return to
+implicit Euler, remove the three CVODES settings and omit `backend` or set
+it to `"implicit_euler"`. Both solvers enforce `max_timestep_minutes`
+(default 1440) on the forcing interval. CVODES chooses internal steps
+adaptively. Original physics continues to use its own numerics file.
+
+CVODES runs one serial BDF solve per cell per forcing interval. Each solve
+starts with fresh history. Snow supplies effective precipitation once.
+Routing receives mean runoff rates once after successful integration.
+An invalid endpoint or solver failure stops the run before publishing the
+interval to the domain. Solver failure does not trigger an Euler retry.
+Shared FUSE model metadata still precludes concurrent cell solves.
+
+The parameter and time series NetCDF files record `soil_solver` for
+differentiable runs. CVODES also records the method and tolerances,
+SOLUTION=5 and TIMSTEP_TYP=1. Euler iteration controls are missing (-9999).
+For CVODES, daily or subdaily counters have these meanings.
+
+| Variable | Meaning per cell and forcing interval |
+|---|---|
+| num_funcs | RHS callback calls including Jacobian probes, excluding quadrature callbacks |
+| numjacobian | Numerical Jacobian evaluations |
+| sub_accept | Successful internal steps |
+| sub_reject | State and quadrature error test failures |
+| sub_noconv | Nonlinear convergence failures, including recoverable ones |
+| max_iterns | Unavailable (-1), also for maxnum_iter |
+
+Do not interpret these failure counts as fallback intervals. The
+`soil_backend` CTest checks the executable, TOML parser and NetCDF outputs.
+With the option off it checks that CVODES requests fail before creating
+output. With it on, run `ctest --test-dir "$b" -L sundials --output-on-failure`
+for this test, `cvodes_unit`, `cvodes_soil_unit` and `ida_smoke` (R and the
+packages above are required for the executable test). The two CVODES unit
+tests deliberately fail a callback and verify recovery. Verbose logs can
+include expected errors at t=1 and t=1.25. IDA remains a standalone test.
 
 Run `ctest --test-dir "$b" -R '^cvodes_soil_unit$' --no-tests=error -V`
 in the enabled tree to see the component water balances and tolerance
@@ -88,7 +136,7 @@ interval starts with the previous endpoint, a reset history and zero
 quadrature. The caller receives one column of states and integrated fluxes
 per interval only after the whole call succeeds. A nonzero flag leaves both
 output arrays unchanged. The context and solver resources are local to the
-call. Sensitivities and FUSE soil callbacks are deferred.
+call. Parameter sensitivities remain deferred.
 
 ## Other configurations
 

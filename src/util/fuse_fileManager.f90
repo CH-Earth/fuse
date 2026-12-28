@@ -102,7 +102,7 @@ contains
   integer(i4b) :: n, i, j, k
   integer(i4b) :: nVars
   real(wp) :: obsolete_floor
-  logical(lgt) :: obsolete_floor_seen
+  logical(lgt) :: obsolete_floor_seen, cv_controls, newton_controls
   character(len=256) :: lookup
   character(len=:), allocatable :: name
   
@@ -117,6 +117,8 @@ contains
   info%config%physics_mode = "original"
   info%config%diff_solver = differentiable_solver_config()
   obsolete_floor_seen = .false.
+  cv_controls = .false.
+  newton_controls = .false.
 
   ! ----- load the root TOML table -----
   call toml_load(tbl, trim(info%config%cli_opts%control_file), error=error)
@@ -178,9 +180,29 @@ contains
               ierr=20; return
             endif
           endif
+        case ("differentiable_solver.backend")
+          call get_value(subtable, trim(keys(j)%key), name, stat=istat)
+          if (istat==0) then
+            if (len(name)/=len_trim(name).or.(name/="implicit_euler".and.name/="cvodes")) then
+              message=trim(message)//"invalid differentiable_solver.backend: "//name
+              ierr=20; return
+            endif
+            info%config%diff_solver%backend=name
+          endif
+        case ("differentiable_solver.cvodes_rtol")
+          cv_controls=.true.
+          call get_value(subtable, trim(keys(j)%key), info%config%diff_solver%cvodes_rtol, stat=istat)
+        case ("differentiable_solver.cvodes_atol")
+          cv_controls=.true.
+          call get_value(subtable, trim(keys(j)%key), info%config%diff_solver%cvodes_atol, stat=istat)
+        case ("differentiable_solver.cvodes_qatol")
+          cv_controls=.true.
+          call get_value(subtable, trim(keys(j)%key), info%config%diff_solver%cvodes_qatol, stat=istat)
         case ("differentiable_solver.err_iter_func")
+          newton_controls=.true.
           call get_value(subtable, trim(keys(j)%key), info%config%diff_solver%err_iter_func, stat=istat)
         case ("differentiable_solver.err_iter_dx")
+          newton_controls=.true.
           call get_value(subtable, trim(keys(j)%key), info%config%diff_solver%err_iter_dx, stat=istat)
         case ("differentiable_solver.fracstate_min")
           ! Preserve parsing of old, inactive differentiable controls in
@@ -287,6 +309,31 @@ contains
 
     end do  ! (looping through sub-sections)
   end do  ! (looping through sections)
+
+  associate(s => info%config%diff_solver)
+    if (s%backend=="cvodes") then
+      if (info%config%physics_mode/="differentiable") then
+        message=trim(message)//"cvodes requires model.physics_mode = differentiable"
+        ierr=20; return
+      endif
+#ifndef FUSE_HAS_CVODES
+      message=trim(message)//"cvodes requires a build with FUSE_SUNDIALS=ON"
+      ierr=20; return
+#endif
+      if (newton_controls) then
+        message=trim(message)//"remove Euler iteration controls when using cvodes"
+        ierr=20; return
+      endif
+      if (.not.all(ieee_is_finite([s%cvodes_rtol,s%cvodes_atol,s%cvodes_qatol])).or. &
+          min(s%cvodes_rtol,s%cvodes_atol,s%cvodes_qatol)<=0._wp) then
+        message=trim(message)//"cvodes tolerances must be finite and positive"
+        ierr=20; return
+      endif
+    else if (cv_controls) then
+      message=trim(message)//"cvodes tolerances require differentiable_solver.backend = cvodes"
+      ierr=20; return
+    endif
+  end associate
 
   ! Only original physics needs the historical numerics file.
   if (info%config%physics_mode == "original") then

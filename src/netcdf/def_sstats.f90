@@ -5,7 +5,7 @@ module DEF_SSTATS_module
 
 contains
 
-  SUBROUTINE DEF_SSTATS()
+  SUBROUTINE DEF_SSTATS(backend)
   ! ---------------------------------------------------------------------------------------
   ! Creator:
   ! --------
@@ -21,6 +21,7 @@ contains
   USE model_numerix                                     ! model numerix decisions
   USE handle_err_module, only: handle_err               ! handle netCDF errors
   IMPLICIT NONE
+  character(*), intent(in) :: backend
   ! internal
   INTEGER(I4B)                           :: IERR, ncid_out ! error code and local file ID; NetCDF ID
   INTEGER(I4B)                           :: NPAR_DIM    ! number of parameter sets
@@ -35,6 +36,15 @@ contains
   include 'netcdf.inc'                                  ! use netCDF libraries
   ! ---------------------------------------------------------------------------------------
   CALL SUMDESCRIBE()  ! get list of summary statistics
+  if (backend=='cvodes') then
+    do ivar=1,nsumvar
+      select case(trim(xname(ivar)))
+        case('mean_reject'); xdesc(ivar)='mean state and quadrature error test failures'
+        case('mean_noconv'); xdesc(ivar)='mean nonlinear convergence failures'
+        case('maxnum_iter'); xdesc(ivar)='unavailable for CVODES (-1)'
+      end select
+    enddo
+  endif
   ! ---------------------------------------------------------------------------------------
   ! open file and put in define mode
   IERR = NF_OPEN(TRIM(FNAME_NETCDF_PARA),NF_WRITE,ncid_out); CALL HANDLE_ERR(IERR)

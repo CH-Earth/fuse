@@ -24,6 +24,7 @@ contains
     
     USE globaldata,        only: routeMethods ! mizuRoute
     
+    use def_params_module, only: put_solver_attributes
     USE handle_err_module, only: handle_err
 
     USE metaoutput,        only: VARDESCRIBE
@@ -140,6 +141,14 @@ contains
       call handle_err(ierr)
 
       ! Attributes
+      if (info%config%diff_solver%backend=='cvodes') then
+        select case(trim(VNAME(ivar)))
+          case('sub_reject'); LNAME(ivar)='state and quadrature error test failures'
+          case('sub_noconv'); LNAME(ivar)='nonlinear convergence failures'
+          case('max_iterns'); LNAME(ivar)='unavailable for CVODES (-1)'
+          case('num_funcs'); LNAME(ivar)='RHS calls including numerical Jacobian probes'
+        end select
+      endif
       ierr = nf90_put_att(ncid_out, varid, "long_name", trim(LNAME(ivar))); call handle_err(ierr)
       ierr = nf90_put_att(ncid_out, varid, "units",     trim(VUNIT(ivar))); call handle_err(ierr)
       ierr = nf90_put_att(ncid_out, varid, "_FillValue", NA_VALUE_OUT);     call handle_err(ierr)
@@ -147,6 +156,10 @@ contains
       ! The time coordinate remains the interval midpoint. Storage is sampled
       ! at its upper bound; rates refer to the interval itself.
       select case(trim(VNAME(ivar)))
+      case('satarea')
+        if (info%config%diff_solver%backend=='cvodes') then
+          ierr = nf90_put_att(ncid_out, varid, "time_sampling", "end_of_interval"); call handle_err(ierr)
+        endif
       case('tens_1','tens_1a','tens_1b','free_1','watr_1','tens_2','free_2','free_2a','free_2b', &
            'watr_2','swe_tot','swe_z')
         ierr = nf90_put_att(ncid_out, varid, "time_sampling", "end_of_interval"); call handle_err(ierr)
@@ -210,6 +223,7 @@ contains
     end if
 
     ! Global attributes
+    call put_solver_attributes(ncid_out,info%config%physics_mode,info%config%diff_solver)
     ierr = nf90_put_att(ncid_out, NF90_GLOBAL, "physics_mode", trim(info%config%physics_mode)); call handle_err(ierr)
     ierr = nf90_put_att(ncid_out, NF90_GLOBAL, "software",        "FUSE");               call handle_err(ierr)
     ierr = nf90_put_att(ncid_out, NF90_GLOBAL, "fuse_version",    trim(FUSE_VERSION));   call handle_err(ierr)

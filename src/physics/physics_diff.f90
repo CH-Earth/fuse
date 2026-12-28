@@ -16,6 +16,9 @@ contains
                           sub_idx, iSpat1, iSpat2,  &
                           ierr, message)
 
+#ifdef FUSE_HAS_CVODES
+  use cvodes_soil_module, only: solve_cvodes_trial
+#endif
   use implicit_solve_module, only: solve_implicit_trial
   use soil_integration_module, only: soil_result, soil_failed, soil_recovered, &
                                      commit_soil_result, publish_soil_diagnostics
@@ -80,9 +83,17 @@ contains
   ! soil physics
   ! -------------------------
   
-  if (size(work%num%x1)/=NSTATE) then
+  if (size(work%num%x1)/=NSTATE.or.size(work%num%x0)/=NSTATE) then
     result%stats%nonconverged=1
-    result%message='implicit_solve/invalid state dimension'
+    result%message='invalid state dimension'
+  else if (solver%backend=='cvodes') then
+#ifdef FUSE_HAS_CVODES
+    call solve_cvodes_trial(work,solver,dt_full,result)
+#else
+    result%message='cvodes requires FUSE_SUNDIALS=ON'
+#endif
+  else if (solver%backend/='implicit_euler') then
+    result%message='unknown soil solver'
   else
     call solve_implicit_trial(work,solver,dt_full,work%num%x0,result)
   endif

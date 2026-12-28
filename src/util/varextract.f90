@@ -91,10 +91,15 @@ contains
    ! extract information on numerical solution (shared in MODULE model_numerix)
    ! TODO: Check the need for this -- broadcasting scalars to the 3-d field
    CASE ('num_funcs')  ; xout = real(NUM_FUNCS    , kind=real32)
+     where (domain%flux(:,:,1:numtim)%cv_steps>=0) xout=real(domain%flux(:,:,1:numtim)%cv_rhs,real32)
    CASE ('numjacobian'); xout = real(NUM_JACOBIAN , kind=real32)
+     where (domain%flux(:,:,1:numtim)%cv_steps>=0) xout=real(domain%flux(:,:,1:numtim)%cv_jac,real32)
    CASE ('sub_accept') ; xout = real(NUMSUB_ACCEPT, kind=real32)
+     where (domain%flux(:,:,1:numtim)%cv_steps>=0) xout=real(domain%flux(:,:,1:numtim)%cv_steps,real32)
    CASE ('sub_reject') ; xout = real(NUMSUB_REJECT, kind=real32)
+     where (domain%flux(:,:,1:numtim)%cv_steps>=0) xout=real(domain%flux(:,:,1:numtim)%cv_errors,real32)
    CASE ('sub_noconv') ; xout = real(NUMSUB_NOCONV, kind=real32)
+     where (domain%flux(:,:,1:numtim)%cv_steps>=0) xout=real(domain%flux(:,:,1:numtim)%cv_failures,real32)
    CASE ('max_iterns') ; xout = real(MAXNUM_ITERNS, kind=real32)
 
    ! default

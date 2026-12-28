@@ -43,6 +43,13 @@ MODULE PAREXTRACT_MODULE
   ! Keep the historical output inventory. Only report settings that actually
   ! apply to the differentiable solver; other legacy numerix fields are missing.
   if (physics_mode == "differentiable") then
+    if (solver%backend=='cvodes') then
+      select case (trim(parname))
+        case ('SOLUTION'); parextract=5._wp; return
+        case ('TIMSTEP_TYP'); parextract=real(ts_adapt,wp); return
+        case ('ERRITERFUNC','ERR_ITER_DX','NITER_TOTAL'); parextract=NA_VALUE_SP; return
+      end select
+    endif
     select case (trim(parname))
       case ('SOLUTION');    parextract = real(implicit_euler, wp); return
       case ('TIMSTEP_TYP'); parextract = real(ts_fixed, wp); return

@@ -4,14 +4,32 @@ MODULE DEF_PARAMS_MODULE
   use metrics, only: objective_version
   use fuse_fileManager, only: METRIC, TRANSFO
 
+  use info_types, only: differentiable_solver_config
   implicit none
 
   private
-  public :: DEF_PARAMS
+  public :: DEF_PARAMS, put_solver_attributes
 
   contains
 
-  SUBROUTINE DEF_PARAMS(NPAR, physics_mode)
+  subroutine put_solver_attributes(ncid,mode,solver)
+    use netcdf, only: nf90_put_att,nf90_global
+    use handle_err_module, only: handle_err
+    integer, intent(in) :: ncid
+    character(*), intent(in) :: mode
+    type(differentiable_solver_config), intent(in) :: solver
+    if (mode/='differentiable') return
+    call handle_err(nf90_put_att(ncid,nf90_global,'soil_solver',trim(solver%backend)))
+    if (solver%backend/='cvodes') return
+    call handle_err(nf90_put_att(ncid,nf90_global,'cvodes_method','BDF, dense numerical Jacobian, quadrature control'))
+    call handle_err(nf90_put_att(ncid,nf90_global,'cvodes_rtol',solver%cvodes_rtol))
+    call handle_err(nf90_put_att(ncid,nf90_global,'cvodes_atol_mm',solver%cvodes_atol))
+    call handle_err(nf90_put_att(ncid,nf90_global,'cvodes_qatol_mm',solver%cvodes_qatol))
+    call handle_err(nf90_put_att(ncid,nf90_global,'cvodes_diagnostics', &
+      'sub_accept=steps; sub_reject=state+quad error test failures; sub_noconv=nonlinear failures; max_iterns=-1 unavailable'))
+  end subroutine
+
+  SUBROUTINE DEF_PARAMS(NPAR, physics_mode, solver)
   ! ---------------------------------------------------------------------------------------
   ! Creator:
   ! --------
@@ -41,6 +59,7 @@ MODULE DEF_PARAMS_MODULE
   ! input
   INTEGER(I4B), INTENT(IN)               :: NPAR        ! number of parameter sets
   
+  type(differentiable_solver_config), intent(in) :: solver
   character(*), intent(in) :: physics_mode
   ! internal
   INTEGER(I4B)                           :: IERR, ncid_out ! error code and local file ID
@@ -54,7 +73,10 @@ MODULE DEF_PARAMS_MODULE
   include 'netcdf.inc'                                  ! use netCDF libraries
   
   ! ---------------------------------------------------------------------------------------
-  CALL PARDESCRIBE(physics_mode)   ! get list of parameter descriptions
+  CALL PARDESCRIBE(physics_mode)
+  if (solver%backend=='cvodes') then
+    where (PNAME(:NOUTPAR)=='SOLUTION') PDESC(:NOUTPAR)='5=CVODES BDF (differentiable)'
+  endif
   ! ---------------------------------------------------------------------------------------
   
   PRINT *, 'Define NetCDF output files - parameter variables = ', TRIM(FNAME_NETCDF_PARA)
@@ -88,6 +110,7 @@ MODULE DEF_PARAMS_MODULE
     END DO  ! ivar
   
     ! add global attributes
+    call put_solver_attributes(ncid_out,physics_mode,solver)
     ierr = NF_PUT_ATT_TEXT(ncid_out, NF_GLOBAL, "physics_mode", len_trim(physics_mode), trim(physics_mode))
     call HANDLE_ERR(ierr)
     ierr = NF_PUT_ATT_TEXT(ncid_out, NF_GLOBAL, "software",        len("FUSE"),              "FUSE");               call HANDLE_ERR(ierr)

@@ -12,6 +12,10 @@ module cvodes_solver_module
   private
   public :: integrate_cvodes, cvodes_rate
 
+  type, public :: cvodes_work
+    integer(c_long) :: steps=0, jac=0, errors=0, quad_errors=0, nonlinear_failures=0
+  end type
+
   abstract interface
     integer(c_int) function cvodes_rate(t,y,rate,data) bind(C)
       import :: c_int, c_double, c_ptr, N_Vector
@@ -25,7 +29,8 @@ contains
 
   ! Column i contains the endpoint and flux integrals for [edge(i),edge(i+1)].
   ! On failure discard ALL intervals and leave caller arrays unchanged.
-  subroutine integrate_cvodes(rhs,quadrature,data,edge,y0,rtol,atol,qatol,states,amounts,flag,message)
+  subroutine integrate_cvodes(rhs,quadrature,data,edge,y0,rtol,atol,qatol,states,amounts,flag,message,stats)
+    type(cvodes_work), optional, intent(out) :: stats(:)
     procedure(cvodes_rate) :: rhs, quadrature
     type(c_ptr), intent(in) :: data(:)
     real(c_double), intent(in) :: edge(:), y0(:), rtol, atol, qatol
@@ -47,6 +52,9 @@ contains
     count=size(data)
     flag=-1
     message='Invalid CVODES dimensions'
+    if (present(stats)) then
+      if (size(stats)/=count) return
+    endif
     if (n<1.or.nq<1.or.count<1.or.size(edge)/=count+1) return
     if (size(states,1)/=n.or.size(states,2)/=count.or.size(amounts,2)/=count) return
     message='Invalid CVODES time, state or tolerance'
@@ -88,6 +96,7 @@ contains
     subroutine solve()
       real(c_double) :: reached(1), qtime(1)
       type(c_ptr) :: user
+      integer(c_long) :: k(1)
       if (bad(FSUNContext_Create(SUN_COMM_NULL,ctx),'FSUNContext_Create')) return
       y=>FN_VMake_Serial(n,state,ctx)
       q=>FN_VMake_Serial(nq,integral,ctx)
@@ -136,6 +145,18 @@ contains
             .not.all(ieee_is_finite(state)).or..not.all(ieee_is_finite(integral))) then
           call fail('invalid CVODES endpoint',-1_c_int)
           return
+        endif
+        if (present(stats)) then
+          if (bad(FCVodeGetNumSteps(mem,k),'FCVodeGetNumSteps')) return
+          stats(i)%steps=k(1)
+          if (bad(FCVodeGetNumJacEvals(mem,k),'FCVodeGetNumJacEvals')) return
+          stats(i)%jac=k(1)
+          if (bad(FCVodeGetNumErrTestFails(mem,k),'FCVodeGetNumErrTestFails')) return
+          stats(i)%errors=k(1)
+          if (bad(FCVodeGetQuadNumErrTestFails(mem,k),'FCVodeGetQuadNumErrTestFails')) return
+          stats(i)%quad_errors=k(1)
+          if (bad(FCVodeGetNumNonlinSolvConvFails(mem,k),'FCVodeGetNumNonlinSolvConvFails')) return
+          stats(i)%nonlinear_failures=k(1)
         endif
         endpoints(:,i)=state
         totals(:,i)=integral

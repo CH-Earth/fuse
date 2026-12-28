@@ -257,12 +257,16 @@ module info_types
  ! -------------------------------------------------------------------------------------
 
 
- ! Configuration for the existing fixed-step differentiable Newton solver.
+ ! Configuration for the differentiable soil solver.
  ! Independent of the original solver's numerics file and global decisions.
  type :: differentiable_solver_config
   real(wp) :: err_iter_func = 1.e-12_wp ! threshold on half squared residual norm
   real(wp) :: err_iter_dx = 1.e-12_wp   ! scaled state increment tolerance
   real(wp) :: max_timestep_minutes = 1440._wp ! upper limit on forcing interval
+  character(16) :: backend = 'implicit_euler'
+  real(wp) :: cvodes_rtol = 1.e-8_wp
+  real(wp) :: cvodes_atol = 1.e-10_wp    ! storage (mm)
+  real(wp) :: cvodes_qatol = 1.e-10_wp   ! integrated flux (mm)
  end type differentiable_solver_config
 
  type :: run_config

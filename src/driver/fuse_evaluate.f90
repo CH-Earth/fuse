@@ -239,6 +239,7 @@ MODULE fuse_evaluate_module
   ! Reset the differentiable run maximum for each parameter evaluation.
   ! Leave the original-mode diagnostics unchanged.
   if (info%config%physics_mode == "differentiable") work%run%stats%MAXNUM_ITERNS = 0
+  if (info%config%diff_solver%backend == "cvodes") work%run%stats%MAXNUM_ITERNS = -1
 
   if (isPrint) print *, 'End of initialize_run'
 
@@ -384,9 +385,18 @@ MODULE fuse_evaluate_module
                                 sub_idx, iSpat1, iSpat2, &
                                 dt_sub, dt_full,         &
                                 ierr, cmessage)
-          if (ierr /= 0) then; message = trim(message)//trim(cmessage); return; end if
-  
-          !if(sub_idx > 100) stop "check"
+          if (ierr /= 0) then
+            if (info%config%diff_solver%backend=='cvodes') then
+              block
+                character(96) :: location
+                write(location,'(a,i0,a,i0,a,i0,a)') 'forcing index ',in_idx,', cell (',iSpat1,',',iSpat2,'): '
+                message=trim(message)//trim(location)//' '//trim(cmessage)
+              end block
+            else
+              message=trim(message)//trim(cmessage)
+            endif
+            return
+          endif
 
         END DO  ! (looping thru 2nd spatial dimension)
       END DO  ! (looping thru 1st spatial dimension)
