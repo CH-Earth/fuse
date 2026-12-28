@@ -151,20 +151,39 @@ try_test("differentiable_solver_statistics", {
     stats <- with_nc(z$params,function(nc) {
       setNames(vapply(counters,function(k) getvar(nc,k),numeric(1)),counters)
     })
-    n <- length(z$vals$time)
-    warnings <- sum(grepl("implicit_solve/failed to converge:",
-                          lines(path(dirname(z$params),"log")),fixed=TRUE))
     stopifnot(all(is.finite(stats)),stats[["mean_accept"]]==1,
               stats[["mean_reject"]]==0,stats[["mean_njacob"]]>=1,
               stats[["mean_nfuncs"]]>=stats[["mean_njacob"]],
               stats[["maxnum_iter"]]>=1,stats[["maxnum_iter"]]<=100,
               stats[["maxnum_iter"]]==floor(stats[["maxnum_iter"]]),
               stats[["mean_njacob"]]<=1+stats[["maxnum_iter"]],
-              stats[["mean_noconv"]]>=0,stats[["mean_noconv"]]<=1,
-              abs(stats[["mean_noconv"]]-warnings/n)<=1e-7)
+              stats[["mean_noconv"]]==0,
+              !any(grepl("; conservative fallback.",lines(path(dirname(z$params),"log")),fixed=TRUE)))
   }
   record("differentiable_solver_statistics","PASS",
-         "native NetCDF counts, one interval advanced, fallback count agrees with log")
+         "native NetCDF counts, accepted intervals converged; no fallback")
+})
+# Force an unusually strict tolerance to trigger production fallback,
+# but retain a complete, mass-conserving dry/rewet trajectory.
+forced <- try_test("implicit_fallback",run("implicit_fallback",dry2,1L,
+  solver="err_iter_func = 1.0e-100"))
+try_test("implicit_fallback_accounting", {
+  stopifnot(!is.null(forced))
+  z <- forced$vals
+  u <- z$watr_1; l <- z$watr_2
+  ru <- diff(u)-(z$eff_ppt-z$qsurf-z$evap_1-z$qperc_12-z$qintf_1-z$oflow_1)[-1]
+  rl <- diff(l)-(z$qperc_12-z$qbase_2-z$evap_2-z$oflow_2)[-1]
+  stopifnot(all(u>=0),all(l>=0),max(u)<=dry2$params$MAXWATR_1,
+            max(abs(c(ru,rl)))<1e-4,abs(sum(ru))<1e-4,abs(sum(rl))<1e-4)
+  warnings <- sum(grepl("; conservative fallback.",
+                        lines(path(dirname(forced$params),"log")),fixed=TRUE))
+  with_nc(forced$params,function(nc) {
+    frac <- getvar(nc,"mean_noconv")
+    stopifnot(warnings>0,frac>0,frac<=1,abs(frac-warnings/length(z$time))<=1e-7,
+              getvar(nc,"mean_accept")==1,getvar(nc,"mean_reject")==0)
+  })
+  record("implicit_fallback_accounting","PASS",
+         paste(warnings,"logged fallback intervals; complete trajectory and component water balance"))
 })
 # Exercise omitted and explicit mode with trailing harmless numerics comments;
 # comments in TOML do not change the selected value either.

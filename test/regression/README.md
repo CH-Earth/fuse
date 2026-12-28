@@ -711,26 +711,32 @@ ctest --test-dir cmake-build-wb1 --output-on-failure -R '^(solver_diagnostics_un
 
 The native solver unit links the production implicit solver, state conversions,
 bounds, clamp and linear algebra with a test-only manufactured RHS. It tests
-an initially converged residual, a Newton update, backtracking, tiny-step
-convergence, iteration exhaustion/fallback and reset on the next solve.
-The physics-mode regression also checks the native parameter NetCDF summaries
-using real differentiable soil physics.
+an initially converged residual, a Newton update, backtracking, rejection
+of a small update with an unclosed residual, convergence on the last
+allowed iteration, stagnation, iteration exhaustion, conservative
+fallback (including an invalid Jacobian or later nonfinite trial),
+invalid input with no usable fallback, and reset on the next solve.
+It verifies the flux ledger, returned tendency, and counters after
+recovery. The physics-mode regression checks native NetCDF summaries,
+a complete forced-fallback trajectory, and component water balance.
 
 For the fixed-step differentiable solver, the existing diagnostic fields mean:
 
 | Field in parameter NetCDF | Definition (lumped simulation) |
 |---|---|
-| `mean_nfuncs` | Mean number of RHS evaluations, including line-search and fallback evaluations. |
+| `mean_nfuncs` | Mean number of RHS evaluations, including line-search, damped-trial and any primal-only recovery evaluations. |
 | `mean_njacob` | Mean number of flux Jacobian evaluations, including the initial Jacobian. |
 | `maxnum_iter` | Maximum number of Newton iterations actually attempted in any forcing interval; zero for an initially converged residual. Reset for each parameter evaluation. |
-| `mean_accept` | One full forcing interval advanced per completed step, including fallback. |
+| `mean_accept` | One full forcing interval advanced, including conservative fallback. |
 | `mean_reject` | Zero: no rejected temporal substeps; rejected line-search trials are not temporal rejections. |
-| `mean_noconv` | Fraction of forcing intervals taking the existing non-convergence fallback. |
+| `mean_noconv` | Fraction of forcing intervals which did not obtain an implicit root and used conservative fallback. |
 
-Counts reflect the solver convergence decisions, including the tiny-step
-exit and the dry-state residual guard introduced below. An accepted
-interval does not imply Newton convergence. Original-mode instrumentation
-is unchanged. These definitions use
+WB3b.3a strengthens the implicit residual convergence test, but retains
+the WB3b.2c distinction between advancing an interval and converging to
+an implicit root. Fallback intervals are logged with a cause, iteration
+count, best residual merit and clamp flag. Only an unrecoverable invalid
+input or absence of a usable finite fallback returns an error.
+Original-mode instrumentation is unchanged. These definitions use
 the existing native run aggregation (sums over active cell-step calls divided
 by forcing interval count); they are per-interval averages for a lumped basin,
 not per-cell averages for a distributed domain. The legacy time-series solver
@@ -763,11 +769,13 @@ numerical plateau at small positive depths, the solver now requires
 relative residual closure for nearly empty stores at both convergence
 exits, using the existing tolerances and 1 mm state-update normalization.
 The lower active set blocks an outward step only at the actual bound.
-The fallback restores the fluxes of the selected RHS evaluation and
-returns the state after conservative correction. The unlimited
-groundwater reference scale is not treated as a physical capacity by
-the fallback. These are differentiable integration corrections, not
-changes to the original solver or to the constitutive equations.
+WB3b.2c also corrected the former non-convergence fallback to restore
+the fluxes of the selected RHS evaluation and to avoid treating the
+unlimited groundwater reference scale as a physical capacity.
+WB3b.3a retains this fallback, with stricter implicit root acceptance
+and explicit diagnostic accounting.
+These are differentiable integration corrections, not changes to the
+original solver or to the constitutive equations.
 
 ```sh
 cmake --build cmake-build-wb1 --parallel 8
@@ -786,13 +794,68 @@ ctest --test-dir cmake-build-wb1 --output-on-failure -R '^(zero_storage_unit|sol
   parameter-Jacobian or trajectory-gradient API.
 * It also checks rewetting, repeated recession, an analytical linear
   recession starting below the historical bounds, component water
-  balance, and conservative fallback at zero, in working precision.
-* `solver_diagnostics_unit` adds a manufactured iteration-exhaustion
-  case to verify the returned corrected state, matching fluxes and
-  diagnostic counters. `physics_mode` checks a native dry/rewet
+  balance, and the standalone conservative clamp at zero, in working
+  precision.
+* `solver_diagnostics_unit` verifies iteration exhaustion, conservative
+  recovery with the corrected state/fluxes and diagnostic counters under
+  the revised WB3b.3a contract. `physics_mode` checks a native dry/rewet
   simulation, the exported storage and balance, the zero metadata
   value and rejection of the retired TOML key.
 
 The original floor and strict original admissibility tests continue to
 characterize known original-mode defects. The new conservation checks
 are specific to the active differentiable two-store soil configuration.
+
+### WB3b.3a: implicit residual convergence and conservative fallback
+
+```sh
+cmake --build cmake-build-wb1 --parallel 8
+bin/solver_diagnostics_unit
+ctest --test-dir cmake-build-wb1 --output-on-failure
+```
+
+For a coupled state vector, define the implicit Euler residual as
+r = S_new - S_old - dt*f(S_new). A trial is a converged implicit root
+only when 0.5*sum(r**2) < err_iter_func and the WB3b.2c relative residual
+guard holds in each store with scale below 1 mm. The scale is
+max(abs(S_old), abs(S_new), abs(dt*f(S_new))) and the relative tolerance
+is min(sqrt(2*err_iter_func), err_iter_dx). Exact zero residual satisfies
+the relative test at zero scale.
+
+The criterion is shared by the initial and all updated iterates,
+including the last allowed update. Small steps alone cannot certify
+convergence. Stagnation, iteration exhaustion and invalid numerical
+evaluations trigger conservative recovery when a finite RHS is
+available. The solver retains the best residual evaluation and its
+matching fluxes, forms an explicit endpoint using that tendency, and
+applies the existing conservative clamp. The returned state, fluxes
+and tendency reflect this recovered interval. NUMSUB_ACCEPT=1 and
+NUMSUB_NOCONV=1 distinguish recovery from convergence. The fallback
+is not an implicit root and its derivatives are not supplied by the
+implicit-root formula; the incoming derivative workspace is restored.
+Invalid input or absence of a usable finite fallback remains an error.
+The Newton direction, trial projection, line search, 100-iteration
+limit, forcing interval and tolerance defaults are unchanged.
+Original physics and the constitutive equations are unchanged.
+
+The manufactured solver regression exercises the full coupled Newton
+system against known exact solutions and independently assembled
+component residuals, without another numerical solver:
+
+* Nonlinear SAC-like percolation enhancement by dry lower storage,
+  with a manufactured exact two-store endpoint of (20, 30) mm.
+* Three-state bidirectional exchange, with a manufactured exact
+  endpoint of (20, 30, 40) mm.
+* Conservative recovery for stiff percolation with feedback,
+  including the corrected component water balance, returned state,
+  tendency and diagnostic counters.
+
+These fixtures validate the numerical solver with feedbacks and more
+than two states, but do not enable SAC or canopy physics. The
+fallback's flux-correction bookkeeping remains structure-specific;
+extend it and its ledger checks when adding new stores or fluxes.
+
+Independent numerical solver and integration-accuracy comparisons
+are deferred to WB3b.3b (SUNDIALS). The manufactured solutions,
+zero-storage, constitutive, water-balance, physics-mode and stress
+regressions remain the verification suite for WB3b.3a.

@@ -207,7 +207,7 @@ program zero_storage_unit
   ! Exercise the conservative correction itself with an intentionally
   ! overdrawing explicit endpoint. The lower store must use the revised
   ! percolation and not receive artificial water.
-  context='conservative fallback at zero'
+  context='standalone conservative clamp at zero'
   x=[.2_wp,.1_wp]
   call XTRY_2_STR(x,work%step%state0)
   work%step%flux=zero_flux
@@ -218,11 +218,11 @@ program zero_storage_unit
   call XTRY_2_STR(x+g,work%step%state1)
   call conserve_clamp(work,1._wp,clamped)
   call STR_2_XTRY(work%step%state1,y)
-  call require(clamped.and.all(y==0._wp),'fallback reaches exact dry bounds')
+  call require(clamped.and.all(y==0._wp),'clamp reaches exact dry bounds')
   call ledger(x,y,step_res)
-  call require(maxval(abs(step_res))<1.e-14_wp,'fallback water balance')
+  call require(maxval(abs(step_res))<1.e-14_wp,'clamp water balance')
   call require(min(work%step%flux%EVAP_1,work%step%flux%QPERC_12,work%step%flux%QBASE_2)>=0._wp, &
-               'fallback nonnegative fluxes')
+               'clamp nonnegative fluxes')
   ! MAXWATR_2 is only a scale for the unlimited power reservoir.
   x=[0._wp,2._wp*MPARAM%MAXWATR_2]
   call XTRY_2_STR(x,work%step%state0)
@@ -231,7 +231,7 @@ program zero_storage_unit
   call conserve_clamp(work,1._wp,clamped)
   call STR_2_XTRY(work%step%state1,y)
   call require(.not.clamped.and.all(y==x),'no false groundwater capacity clamp')
-  print *, 'PASS: conservative fallback at zero, no groundwater reference-scale clamp'
+  print *, 'PASS: standalone conservative clamp at zero, no groundwater reference-scale clamp'
   print *, 'PASS: zero storage unit, production implicit steps=',step_count
 
 contains
@@ -285,7 +285,7 @@ contains
     work%step%force%PET=demand
     work%adj%df_dS=zero_flux
     call implicit_solve(work,solver,before,after,NSTATE,ierr,message)
-    call require(ierr==0.and.NUMSUB_NOCONV==0.and.NUMSUB_ACCEPT==1,'implicit solve without fallback')
+    call require(ierr==0.and.NUMSUB_NOCONV==0.and.NUMSUB_ACCEPT==1,'converged implicit solve')
     call require(all(ieee_is_finite(after)).and.all(after>=0._wp),'finite feasible storage')
     call ledger(before,after,residual)
     step_count=step_count+1

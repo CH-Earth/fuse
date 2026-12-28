@@ -73,7 +73,7 @@ FUSE v2 fixture. They apply only to differentiable physics:
 | Key | Meaning |
 |-----|---------|
 | `err_iter_func` | Positive threshold on half the squared implicit residual norm (mm²). |
-| `err_iter_dx` | Positive threshold on scaled state updates; also used in line search. |
+| `err_iter_dx` | Positive scaled-update tolerance used in line search and the dry-store residual criterion; not a standalone acceptance criterion. |
 | `max_timestep_minutes` | Positive upper limit on forcing interval length, in minutes; does not enable substeps. |
 
 The physical lower bound of water-depth stores is now exactly zero.
@@ -84,8 +84,9 @@ migration diagnostic. Original physics continues to ignore the
 differentiable controls and to use its unchanged numerics file.
 
 At nearly empty stores, an absolute implicit residual alone can accept
-a nonzero withdrawal with no change in storage. Both convergence exits
-also require a relative residual for stores whose scale is below 1 mm
+a nonzero withdrawal with no change in storage. In addition to the
+absolute residual threshold, implicit convergence requires a relative
+residual for stores whose scale is below 1 mm
 (the existing state-update normalization scale). For each such store,
 the scale is max(abs(initial storage), abs(trial storage), abs(dt*RHS))
 and the relative tolerance is min(sqrt(2*err_iter_func), err_iter_dx).
@@ -93,8 +94,27 @@ This does not introduce another solver control or a minimum storage.
 The lower active set applies at the physical bound, not a positive
 distance from it.
 
-Values must be finite. The current solver always takes one full forcing
-interval with implicit Euler, the existing Newton/line-search algorithm
+WB3b.3a declares an implicit root converged only when the residual of implicit Euler,
+`r = S_new - S_old - dt*f(S_new)`, passes both criteria. The absolute
+test is `0.5*sum(r**2) < err_iter_func`. This applies to the initial
+guess and to every updated iterate, including the last allowed iteration.
+A small update is not evidence of convergence. An unchanged iterate
+with an unclosed residual, exhaustion of the iteration limit, or an
+invalid numerical evaluation triggers non-convergence recovery. The
+solver selects the best available finite RHS evaluation and its matching
+fluxes, forms the endpoint S_old + dt*f(S_best), and applies the existing
+mass-conserving clamp to correct storage/fluxes if necessary. This
+advances the interval but is not an implicit root: NUMSUB_ACCEPT=1,
+NUMSUB_NOCONV=1 and a warning reports the cause, iteration count and
+clamp status. The fallback is not differentiated by the implicit-root
+formula. The derivative workspace is restored to its incoming values,
+not populated with a Jacobian from an unrelated failed trial. Invalid
+initial inputs or the absence of a usable finite fallback remain
+explicit errors; no water or fluxes are fabricated. Trial projection
+and the existing full-system Newton direction and line search are retained.
+
+Values must be finite. The current solver advances one full forcing
+interval with implicit Euler or the conservative fallback, the existing Newton/line-search algorithm
 and a fixed 100-iteration limit. The original numerical integrator,
 adaptive stepping, Jacobian-recomputation flags and legacy iteration
 limit do not configure this solver. No SUNDIALS integration is included.

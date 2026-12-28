@@ -1,21 +1,38 @@
-! Verify bookkeeping of the production solver, including the existing fallback.
+! Verify residual convergence, conservative fallback, diagnostics and feedbacks.
 program solver_diagnostics_unit
   use nrtype, only: wp, i4b
   use work_types, only: fuse_work
   use info_types, only: differentiable_solver_config
   use model_defn, only: nState, SMODL, CSTATE
-  use model_defnames, only: iopt_onestate_1, iopt_unlimpow_2, iopt_WATR_1, iopt_WATR_2
+  use model_defnames, only: iopt_onestate_1, iopt_unlimpow_2, iopt_WATR_1, iopt_WATR_2, &
+                            iopt_tension1_1, iopt_TENS_1, iopt_FREE_1
   use multiparam, only: DPARAM
   use multiforce, only: deltim
   use model_numerix, only: NUM_FUNCS, NUM_JACOBIAN, NUMSUB_ACCEPT, NUMSUB_REJECT, &
                            NUMSUB_NOCONV, MAXNUM_ITERNS
   use implicit_solve_module, only: implicit_solve, diff_max_iterations
-  use MOD_DERIVS_DIFF_module, only: rhs_case, rhs_calls, jac_calls
+  use MOD_DERIVS_DIFF_module, only: rhs_case, rhs_calls, jac_calls, exact_at
+  use multistate_types, only: statev
+  use multi_flux_types, only: fluxes
+  use xtry_2_str_module, only: XTRY_2_STR
   implicit none
 
+  type(FLUXES), parameter :: zero_flux=FLUXES( &
+    EVAP_0=0._wp,PIN0=0._wp,PTHRU=0._wp,EFF_PPT=0._wp, &
+    SATAREA=0._wp,QSURF=0._wp,EVAP_1A=0._wp,EVAP_1B=0._wp, &
+    EVAP_1=0._wp,EVAP_2=0._wp,RCHR2EXCS=0._wp,TENS2FREE_1=0._wp, &
+    TENS2FREE_2=0._wp,QINTF_1=0._wp,QPERC_12=0._wp,QBASE_2=0._wp, &
+    QBASE_2A=0._wp,QBASE_2B=0._wp,OFLOW_1=0._wp,OFLOW_2=0._wp, &
+    OFLOW_2A=0._wp,OFLOW_2B=0._wp,ERR_WATR_1=0._wp,ERR_TENS_1=0._wp, &
+    ERR_FREE_1=0._wp,ERR_TENS_1A=0._wp,ERR_TENS_1B=0._wp,ERR_WATR_2=0._wp, &
+    ERR_TENS_2=0._wp,ERR_FREE_2=0._wp,ERR_FREE_2A=0._wp,ERR_FREE_2B=0._wp, &
+    CHK_TIME=0._wp)
   type(fuse_work) :: work
+  type(statev), parameter :: zero_state=statev(0._wp,0._wp,0._wp,0._wp,0._wp,0._wp, &
+                                                    0._wp,0._wp,0._wp,0._wp,0._wp,0._wp)
   type(differentiable_solver_config) :: solver
-  real(wp) :: x0(2), x1(2)
+  real(wp) :: x0(2), x1(2), x3old(3), x3new(3), r(3)
+  real(wp), parameter :: exact2(2)=[20._wp,30._wp], exact3(3)=[20._wp,30._wp,40._wp]
   integer(i4b) :: ierr
   character(len=256) :: message
 
@@ -30,6 +47,7 @@ program solver_diagnostics_unit
   DPARAM%MAXTENS_2 = 200._wp
   work%par%param_derive%MAXTENS_1 = DPARAM%MAXTENS_1
   work%par%param_derive%MAXTENS_2 = DPARAM%MAXTENS_2
+  allocate(work%adj%df_dS(2))
   deltim = 1._wp
   x0 = [50._wp, 50._wp]
 
@@ -37,60 +55,169 @@ program solver_diagnostics_unit
   NUM_FUNCS = 99; NUM_JACOBIAN = 99; NUMSUB_ACCEPT = 99
   NUMSUB_REJECT = 99; NUMSUB_NOCONV = 99; MAXNUM_ITERNS = 99
 
-  call check(0, 1, 1, 0, 0, x0(1), 'initial residual already converged')
-  call check(1, 3, 2, 1, 0, x0(1)+1._wp, 'one Newton iteration')
-  call check(2, 6, 3, 2, 0, x0(1)+1._wp, 'backtracking, not temporal rejection')
+  call check(0, 1, 1, 0, x0(1), 'initial residual already converged')
+  call check(1, 3, 2, 1, x0(1)+1._wp, 'one Newton iteration')
+  call check(2, 6, 3, 2, x0(1)+1._wp, 'backtracking, not temporal rejection')
 
-  ! The existing tiny-step convergence exit must not be recorded as fallback.
+  ! A deliberately inaccurate Jacobian produces small steps but a large
+  ! residual. Loose increment tolerance must not turn this into success.
   solver%err_iter_dx = 1.e-4_wp
-  call check(3, 3, 2, 1, 0, x0(1)+1._wp/1001._wp, 'tiny-step convergence')
-  solver%err_iter_dx = 1.e-12_wp
+  call recovered(3,1+2*diff_max_iterations,1+diff_max_iterations,diff_max_iterations, &
+              [51._wp,50._wp],'iteration limit','loose increment tolerance invokes fallback')
+  solver%err_iter_dx=1.e-12_wp
+  call recovered(3,1+2*diff_max_iterations,1+diff_max_iterations,diff_max_iterations, &
+              [51._wp,50._wp],'iteration limit','iteration exhaustion invokes fallback')
+  ! The final iteration is allowed to succeed if it actually closes the residual.
+  exact_at=diff_max_iterations
+  call check(7,1+2*diff_max_iterations,1+diff_max_iterations,diff_max_iterations, &
+             x0(1)+1._wp,'root reached on final iteration')
+  call check(0,1,1,0,x0(1),'counter reset after failure')
 
-  ! Reaching the existing iteration limit advances an interval via fallback.
-  call check(3, 1+2*diff_max_iterations, 1+diff_max_iterations, &
-             diff_max_iterations, 1, x0(1)+1._wp, 'iteration exhaustion and fallback')
-  call check(0, 1, 1, 0, 0, x0(1), 'reset after fallback')
-
-  ! Force the existing fallback to correct a negative explicit endpoint.
-  ! This checks the solver returns the corrected state (not the pre-clamp
-  ! endpoint), and its returned fluxes close both reservoir ledgers.
-  x0 = [.2_wp,.1_wp]
-  rhs_case = 4
-  rhs_calls = 0; jac_calls = 0
+  ! Failed implicit solves still advance the interval conservatively.
+  x0=[.2_wp,.1_wp]
+  call recovered(4,1+2*diff_max_iterations,1+diff_max_iterations,diff_max_iterations, &
+              [0._wp,0._wp],'iteration limit','overdrawing fallback conserves both dry stores')
+  x0=[200._wp,50._wp]
+  call recovered(5,3,2,1,[200._wp,50._wp],'stagnation','outward full-store tendency becomes overflow')
+  x0=[50._wp,50._wp]
+  call recovered(6,1,1,1,[51._wp,50._wp],'singular residual Jacobian','zero Jacobian row invokes fallback')
+  call recovered(11,1,1,0,[51._wp,50._wp],'nonfinite initial Jacobian','finite RHS survives invalid Jacobian')
+  call recovered(12,7,2,1,[51._wp,50._wp],'nonfinite updated RHS','best finite flux survives invalid trials')
+  call recovered(14,2,1,0,[51._wp,50._wp],'nonfinite initial RHS','primal-only retry recovers valid flux')
+  call failed(8,2,1,0,'nonfinite initial RHS','no finite RHS cannot be recovered')
+  x0=[-1._wp,50._wp]
+  call failed(0,0,0,0,'infeasible initial state','infeasible initial state not clipped')
+  x0=[50._wp,50._wp]
+  call check(1,3,2,1,x0(1)+1._wp,'success after failed calls')
+  ! Nonlinear, mutually coupled two-store percolation. Choose the initial
+  ! state so the manufactured exact endpoint is (20,30) for dt=1 day.
+  x0=[23.6_wp,19.4_wp]
+  call recovered(13,1,1,1,[0._wp,51.06_wp],'singular residual Jacobian','feedback fallback closes both ledgers')
+  call initialize(9)
+  call feedback_residual(exact2,r(:2))
+  if (maxval(abs(r(:2)))>1.e-12_wp) error stop 'two-store manufactured root'
   call implicit_solve(work,solver,x0,x1,nState,ierr,message)
-  if (ierr /= 0 .or. NUMSUB_NOCONV /= 1 .or. NUMSUB_ACCEPT /= 1 .or. &
-      MAXNUM_ITERNS /= diff_max_iterations .or. .not. all(x1 == 0._wp)) error stop 'dry fallback state/counters'
-  associate(f=>work%step%flux)
-    if (abs(x1(1)-x0(1)+f%EVAP_1+f%QPERC_12)>1.e-14_wp .or. &
-        abs(x1(2)-x0(2)-f%QPERC_12+f%QBASE_2)>1.e-14_wp) error stop 'dry fallback water balance'
-  end associate
-  print *, 'PASS: solver returns conservative clamped zero state'
-  print *, 'PASS: differentiable solver diagnostic counters'
+  call feedback_residual(x1,r(:2))
+  if (ierr/=0.or.NUMSUB_NOCONV/=0.or.NUMSUB_ACCEPT/=1.or.NUMSUB_REJECT/=0.or. &
+      NUM_FUNCS/=rhs_calls.or.NUM_JACOBIAN/=jac_calls.or. &
+      maxval(abs(x1-exact2))>1.e-6_wp.or.maxval(abs(r(:2)))>1.e-6_wp) &
+      error stop 'two-store feedback root or residual closure'
+  print *, 'PASS: nonlinear percolation feedback, manufactured exact root and residual'
+
+  ! A three-state bidirectional exchange problem links the same production
+  ! solver against the manufactured RHS, not a new constitutive structure.
+  nState=3
+  SMODL%iARCH1=iopt_tension1_1
+  CSTATE(1)%iSNAME=iopt_TENS_1
+  CSTATE(2)%iSNAME=iopt_FREE_1
+  CSTATE(3)%iSNAME=iopt_WATR_2
+  work%par%param_derive%MAXFREE_1=100._wp
+  deallocate(work%adj%df_dS)
+  allocate(work%adj%df_dS(3))
+  call initialize(10)
+  x3old=[17._wp,33._wp,49._wp]
+  call XTRY_2_STR(x3old,work%step%state0)
+  call XTRY_2_STR(x3old,work%step%state1)
+  ! The manufactured exchange equations have the exact endpoint (20,30,40).
+  call exchange_residual(exact3,r)
+  if (maxval(abs(r))>1.e-12_wp) error stop 'three-store manufactured root'
+  call implicit_solve(work,solver,x3old,x3new,nState,ierr,message)
+  call exchange_residual(x3new,r)
+  if (ierr/=0.or.NUMSUB_NOCONV/=0.or.NUMSUB_ACCEPT/=1.or.NUMSUB_REJECT/=0.or. &
+      NUM_FUNCS/=rhs_calls.or.NUM_JACOBIAN/=jac_calls.or. &
+      maxval(abs(x3new-exact3))>1.e-10_wp.or.maxval(abs(r))>1.e-10_wp) &
+      error stop 'three-store feedback root or residual closure'
+  print *, 'PASS: three-state bidirectional feedback, manufactured exact root and residual'
+  print *, 'PASS: differentiable solver diagnostic counters and acceptance'
 
 contains
 
-  subroutine check(which, nf, nj, ni, nn, expected, label)
-    integer, intent(in) :: which, nf, nj, ni, nn
+  subroutine initialize(which)
+    integer, intent(in) :: which
+    rhs_case=which; rhs_calls=0; jac_calls=0
+    work%step%state0=zero_state
+    work%step%state0%WATR_1=x0(1)
+    work%step%state0%WATR_2=x0(2)
+    work%step%state1=work%step%state0
+    work%step%dx_dt=zero_state
+    work%step%dx_dt%WATR_1=123._wp
+    work%step%flux=zero_flux
+    work%step%flux%EFF_PPT=9._wp
+    work%adj%df_dS=zero_flux
+    work%adj%df_dS(1)%QPERC_12=8._wp
+  end subroutine
+
+  subroutine check(which,nf,nj,ni,expected,label)
+    integer, intent(in) :: which,nf,nj,ni
     real(wp), intent(in) :: expected
     character(len=*), intent(in) :: label
-
-    rhs_case = which
-    rhs_calls = 0
-    jac_calls = 0
-    call implicit_solve(work, solver, x0, x1, nState, ierr, message)
-
+    call initialize(which)
+    call implicit_solve(work,solver,x0,x1,nState,ierr,message)
     if (ierr /= 0 .or. NUM_FUNCS /= nf .or. NUM_JACOBIAN /= nj .or. &
         NUM_FUNCS /= rhs_calls .or. NUM_JACOBIAN /= jac_calls .or. &
-        MAXNUM_ITERNS /= ni .or. NUMSUB_NOCONV /= nn .or. &
+        MAXNUM_ITERNS /= ni .or. NUMSUB_NOCONV /= 0 .or. &
         NUMSUB_ACCEPT /= 1 .or. NUMSUB_REJECT /= 0 .or. &
-        .not. (maxval(abs(x1-[expected,x0(2)])) < 1.e-10_wp)) then
-      print *, 'FAIL: ', label
-      print *, 'error, funcs, jac, iter, accept, reject, noconv:', &
-               ierr, NUM_FUNCS, NUM_JACOBIAN, MAXNUM_ITERNS, NUMSUB_ACCEPT, NUMSUB_REJECT, NUMSUB_NOCONV
-      print *, 'RHS/J calls and result:', rhs_calls, jac_calls, x1
+        maxval(abs(x1-[expected,x0(2)])) >= 1.e-10_wp) then
+      print *, 'FAIL: ',label,trim(message),ierr,NUM_FUNCS,NUM_JACOBIAN,MAXNUM_ITERNS,x1
       error stop 1
-    end if
-    print *, 'PASS: ', label
-  end subroutine check
+    endif
+    print *, 'PASS: ',label
+  end subroutine
 
+  subroutine recovered(which,nf,nj,ni,expected,reason,label)
+    integer, intent(in) :: which,nf,nj,ni
+    real(wp), intent(in) :: expected(2)
+    character(len=*), intent(in) :: reason,label
+    real(wp) :: r(2)
+    call initialize(which)
+    call implicit_solve(work,solver,x0,x1,nState,ierr,message)
+    associate(f=>work%step%flux)
+      r(1)=x1(1)-x0(1)-deltim*(f%EFF_PPT-f%QSURF-f%EVAP_1-f%QPERC_12-f%QINTF_1-f%OFLOW_1)
+      r(2)=x1(2)-x0(2)-deltim*(f%QPERC_12-f%EVAP_2-f%QBASE_2-f%OFLOW_2)
+    end associate
+    if (ierr/=0.or.index(message,reason)==0.or.NUMSUB_NOCONV/=1.or. &
+        NUMSUB_ACCEPT/=1.or.NUMSUB_REJECT/=0.or.MAXNUM_ITERNS/=ni.or. &
+        NUM_FUNCS/=nf.or.NUM_JACOBIAN/=nj.or.NUM_FUNCS/=rhs_calls.or.NUM_JACOBIAN/=jac_calls.or. &
+        maxval(abs(x1-expected))>1.e-12_wp.or.maxval(abs(r))>1.e-12_wp.or. &
+        work%step%state1%WATR_1/=x1(1).or.work%step%state1%WATR_2/=x1(2).or. &
+        abs(work%step%dx_dt%WATR_1-(x1(1)-x0(1))/deltim)>1.e-12_wp.or. &
+        abs(work%step%dx_dt%WATR_2-(x1(2)-x0(2))/deltim)>1.e-12_wp.or. &
+        work%adj%df_dS(1)%QPERC_12/=8._wp) then
+      print *, 'FAIL: ',label,trim(message),ierr,NUM_FUNCS,NUM_JACOBIAN,MAXNUM_ITERNS,x1,r
+      error stop 1
+    endif
+    print *, 'PASS: ',label
+  end subroutine
+
+  subroutine feedback_residual(x,r)
+    real(wp), intent(in) :: x(:)
+    real(wp), intent(out) :: r(:)
+    real(wp) :: d
+    d=.4_wp*x(1)*(2._wp-x(2)/100._wp)
+    r=x-x0-deltim*[10._wp-d,d-.1_wp*x(2)]
+  end subroutine
+
+  subroutine exchange_residual(x,r)
+    real(wp), intent(in) :: x(:)
+    real(wp), intent(out) :: r(:)
+    r=x-x3old-deltim*([.5_wp*(x(2)-x(1)),.5_wp*(x(1)+x(3)-2._wp*x(2)), &
+                      .5_wp*(x(2)-x(3))]-.1_wp*x)
+  end subroutine
+
+  subroutine failed(which,nf,nj,ni,reason,label)
+    integer, intent(in) :: which,nf,nj,ni
+    character(len=*), intent(in) :: reason,label
+    call initialize(which)
+    call implicit_solve(work,solver,x0,x1,nState,ierr,message)
+    if (ierr == 0 .or. index(message,reason)==0 .or. NUMSUB_NOCONV/=1 .or. &
+        NUMSUB_ACCEPT/=0 .or. NUMSUB_REJECT/=0 .or. NUM_FUNCS/=nf .or. NUM_JACOBIAN/=nj .or. &
+        MAXNUM_ITERNS/=ni .or. NUM_FUNCS/=rhs_calls .or. NUM_JACOBIAN/=jac_calls .or. &
+        any(x1/=x0) .or. work%step%state0%WATR_1/=x0(1) .or. work%step%state1%WATR_1/=x0(1) .or. &
+        work%step%state1%WATR_2/=x0(2) .or. work%step%flux%EFF_PPT/=9._wp .or. &
+        work%step%dx_dt%WATR_1/=123._wp .or. work%adj%df_dS(1)%QPERC_12/=8._wp) then
+      print *, 'FAIL: ',label,trim(message),ierr,NUM_FUNCS,NUM_JACOBIAN,MAXNUM_ITERNS,x1
+      error stop 1
+    endif
+    print *, 'PASS: ',label
+  end subroutine
 end program solver_diagnostics_unit
