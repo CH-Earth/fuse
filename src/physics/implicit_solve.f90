@@ -208,60 +208,20 @@ module implicit_solve_module
  end subroutine solve_refined_trial
 
  subroutine solve_implicit_trial(base,solver,dt,x0,result)
- use info_types, only: differentiable_solver_config
- implicit none
- type(fuse_work), intent(in) :: base
- type(differentiable_solver_config), intent(in) :: solver
- real(wp), intent(in) :: dt, x0(:)
- type(soil_result), intent(out) :: result
- type(fuse_work) :: fuseStruct  ! local soil workspace, reused across Newton trials
- integer(i4b) :: nx
- logical(lgt)                       :: converged     ! flag for convergence
- character(len=128)                 :: failure_reason
- type(fluxes)                       :: flux_best
- real(wp)                           :: g_best(size(x0)), phi_best
- logical(lgt) :: have_best
-
- ! INTENT(OUT) resets the result, including counters and derivative storage.
- result%message='implicit_solve/'
- nx=size(x0)
- if (nx/=nState.or.nx<=0) then
-   result%stats%nonconverged=1
-   result%message=trim(result%message)//'invalid state dimension'
-   return
- endif
- if (.not.allocated(base%adj%df_dS)) then
-   result%stats%nonconverged=1
-   result%message=trim(result%message)//'missing state Jacobian workspace'
-   return
- endif
- if (size(base%adj%df_dS)/=nx) then
-   result%stats%nonconverged=1
-   result%message=trim(result%message)//'invalid state Jacobian workspace'
-   return
- endif
- call begin_soil_trial(base,fuseStruct)
- have_best=.false.
- phi_best=huge(1._wp)
-
- call try_newton(converged,failure_reason)
- if (converged) then
-   result%stats%accepted=1
-   call finish_soil_trial(fuseStruct,dt,soil_converged,result)
- else
-   call recover_trial(failure_reason)
- endif
-
- contains
-
- ! Only a closed residual marks success. Early returns leave any finite
- ! candidate recorded by remember_trial available for conservative recovery.
- subroutine try_newton(success,reason)
  USE nr, ONLY : lubksb,ludcmp
  USE overshoot_module, only : get_bounds             ! get state bounds
  USE overshoot_module, only : fix_ovshoot            ! constrain trial states only
- logical(lgt), intent(out) :: success
- character(*), intent(out) :: reason
+ USE conserve_clamp_module, only: conserve_clamp     ! fix overshoot and disaggregate fluxes to conserve mass
+ use info_types, only: differentiable_solver_config
+ implicit none
+ ! input-output
+ type(fuse_work)                   , intent(in)  :: base   ! state at start of step
+ type(differentiable_solver_config), intent(in)  :: solver ! solver controls
+ real(wp)                          , intent(in)  :: dt     ! time step
+ real(wp)                          , intent(in)  :: x0(:)  ! state vector at start of step
+ type(soil_result)                 , intent(out) :: result ! state, fluxes and diagnostics
+ type(fuse_work)                    :: fuseStruct    ! local work structure
+ integer(i4b)                       :: nx            ! number of state variables
  ! internal: newton iterations
  real(wp)                           :: x_old(size(x0))     ! old trial state vector
  real(wp)                           :: x_try(size(x0))     ! trial state vector
@@ -277,7 +237,10 @@ module implicit_solve_module
  integer(i4b)                       :: i             ! index of state
  integer(i4b)                       :: it            ! index of newton iteration
  integer(i4b), parameter            :: maxit=diff_max_iterations
+ logical(lgt)                       :: converged     ! flag for convergence
+ character(len=128)                 :: failure_reason
  real(wp)                           :: dry_tol       ! relative tolerance for dry storage
+ logical(lgt)                       :: initial_ok    ! can start Newton iterations
  ! internal: backtracking line search w/ overshoot reject
  real(wp)                           :: xnorm         ! norm used in maximum step
  real(wp)                           :: dxnorm        ! norm used to evaluate step size
@@ -299,6 +262,11 @@ module implicit_solve_module
  integer(i4b)                       :: ls_it         ! index of line search iteration
  logical(lgt)                       :: ovshoot       ! flag for overshoot
  logical(lgt)                       :: accepted      ! flag for accepting newton step
+ real(wp)                           :: phi_best      ! best function evaluation
+ real(wp)                           :: g_best(size(x0))    ! dx/dt = g(x_best)
+ logical(lgt)                       :: have_best     ! check if found a state vector
+ logical(lgt)                       :: isClamped     ! check if fallback is clamped
+ type(fluxes)                       :: flux_best     ! fluxes matching g_best
  ! algorithmic control parameters (most passed through MODULE model_numerix)
  REAL(WP), PARAMETER                :: TOLMIN=1.0e-10_wp ! check for spurious minima
  REAL(WP), PARAMETER                :: STPMX=100.0_wp    ! maximum step in lnsrch
@@ -308,9 +276,32 @@ module implicit_solve_module
  real(wp), parameter                :: phi_abs_tol = 1e-6_wp
  real(wp), parameter                :: epsb = 1.e-10_wp        ! small safety margin
  integer(i4b), parameter            :: ls_max = 5
+ ! ----- procedure starts here --------------------------------------------------------------------
+ ! initialize error control
+ ! INTENT(OUT) resets the result, including counters and derivative storage.
+ result%message='implicit_solve/'
 
- success=.false.
- reason='iteration limit reached'
+ ! check dimension size
+ nx=size(x0)
+ if (nx/=nState.or.nx<=0) then
+   result%stats%nonconverged=1
+   result%message=trim(result%message)//'invalid state dimension'
+   return
+ endif
+ if (.not.allocated(base%adj%df_dS)) then
+   result%stats%nonconverged=1
+   result%message=trim(result%message)//'missing state Jacobian workspace'
+   return
+ endif
+ if (size(base%adj%df_dS)/=nx) then
+   result%stats%nonconverged=1
+   result%message=trim(result%message)//'invalid state Jacobian workspace'
+   return
+ endif
+ call begin_soil_trial(base,fuseStruct)
+
+ ! initialize check for best function evaluation
+ phi_best = huge(1._wp); have_best=.false.
 
  ! get the bounds for the state variables
  ! NOTE: This can be done outside of the time and iteration loops (keeping here for now)
@@ -319,25 +310,29 @@ module implicit_solve_module
  ! The initial state must itself be feasible; do not silently repair it.
  if (.not. all(ieee_is_finite(x0)) .or. .not. all(ieee_is_finite(lower)) .or. &
      .not. all(ieee_is_finite(upper)) .or. .not. ieee_is_finite(dt)) then
-   reason='nonfinite initial state, bounds or time step'
+   failure_reason='nonfinite initial state, bounds or time step'
+ else if (dt <= 0._wp .or. any(lower > upper) .or. any(x0 < lower) .or. any(x0 > upper)) then
+   failure_reason='infeasible initial state, bounds or time step'
+ else if (.not. all(ieee_is_finite([solver%err_iter_func,solver%err_iter_dx]))) then
+   failure_reason='nonfinite solver tolerance'
+ else if (solver%err_iter_func <= 0._wp .or. solver%err_iter_dx <= 0._wp) then
+   failure_reason='nonpositive solver tolerance'
+ else
+   failure_reason=''
+ endif
+ if (len_trim(failure_reason)>0) then
+   result%stats%nonconverged=1
+   result%message=trim(result%message)//trim(failure_reason)//'; no usable conservative fallback'
    return
  endif
- if (dt <= 0._wp .or. any(lower > upper) .or. any(x0 < lower) .or. any(x0 > upper)) then
-   reason='infeasible initial state, bounds or time step'
-   return
- endif
- if (.not. all(ieee_is_finite([solver%err_iter_func,solver%err_iter_dx]))) then
-   reason='nonfinite solver tolerance'
-   return
- endif
- if (solver%err_iter_func <= 0._wp .or. solver%err_iter_dx <= 0._wp) then
-   reason='nonpositive solver tolerance'
-   return
- endif
+
+ ! put state vector into the fuse data structure
  call XTRY_2_STR(x0, fuseStruct%step%state0)
- x_try=x0
- x_old=x_try
- dclamp=1._wp
+
+ ! initialize state vector
+ x_try  = x0
+ x_old  = x_try
+ dclamp = 1._wp
 
  ! define maximum step
  xnorm  = sqrt( sum(x_try*x_try) )
@@ -345,6 +340,7 @@ module implicit_solve_module
 
  ! initialize flags
  accepted  = .false.
+ converged = .false.
 
  ! Use the existing tolerances also at very small storage. The absolute
  ! residual criterion alone can accept ongoing drainage without updating
@@ -354,39 +350,41 @@ module implicit_solve_module
 
  ! --- F(x), J(x), and objective phi
  call dx_dt(base, result%stats, fuseStruct, x_try, g_x, Jg)  ! compute analytical Jacobian
- if (.not. all(ieee_is_finite(g_x))) then
+ initial_ok = .false.
+ if (all(ieee_is_finite(g_x))) then
+   res = x_try - (x0 + g_x*dt)
+   phi = 0.5_wp * dot_product(res, res)
+   call remember_trial(g_x,phi)
+   if (.not. ieee_is_finite(phi)) then
+     failure_reason='nonfinite initial residual'
+   else if (.not. all(ieee_is_finite(Jg))) then
+     failure_reason='nonfinite initial Jacobian'
+   else
+     initial_ok = .true.
+     failure_reason='iteration limit reached'
+   endif
+ else
    ! A derivative failure may contaminate the primal evaluation. Try the
    ! primal alone before giving up on a conservative fallback.
-   reason='nonfinite initial RHS'
+   failure_reason='nonfinite initial RHS'
    call dx_dt(base, result%stats, fuseStruct, x0, g_x)
    if (all(ieee_is_finite(g_x))) then
      res = -dt*g_x
      phi = 0.5_wp*dot_product(res,res)
      call remember_trial(g_x,phi)
    endif
-   return
- endif
- res = x_try - (x0 + g_x*dt)
- phi = 0.5_wp * dot_product(res, res)
- call remember_trial(g_x,phi)
- if (.not. ieee_is_finite(phi)) then
-   reason='nonfinite initial residual'
-   return
- endif
- if (.not. all(ieee_is_finite(Jg))) then
-   reason='nonfinite initial Jacobian'
-   return
  endif
 
  ! iterate
  do it = 1, maxit
+   if (.not. initial_ok) exit
 
    ! save x
    x_old = x_try
 
    ! check convergence
    if (residual_closed(x0,x_try,dt*g_x,res,phi,solver%err_iter_func,dry_tol)) then
-     success = .true.
+     converged = .true.
      exit ! exit iteration loop
    end if
 
@@ -400,24 +398,25 @@ module implicit_solve_module
      Jac(i,i) = Jac(i,i) + 1.0_wp
    end do
 
-   ! --- Solve J dx = -F (Newton step)
    ! Avoid the shared LU routine's fatal STOP on a zero matrix row.
    if (.not. all(ieee_is_finite(Jac))) then
-     reason='nonfinite residual Jacobian'
-     return
+     failure_reason='nonfinite residual Jacobian'
+     exit
    endif
    if (any(maxval(abs(Jac),dim=2)==0._wp)) then
-     reason='singular residual Jacobian (zero row)'
-     return
+     failure_reason='singular residual Jacobian (zero row)'
+     exit
    endif
    ! --- function gradient: before Jac is modified in ludcmp
    gpsi  = matmul(transpose(Jac), res) ! assumes func = 0.5_wp * sum(res*res)
+
+   ! --- Solve J dx = -F (Newton step)
    dx = -res
    call ludcmp(Jac, indx, d)     ! J overwritten with LU
    call lubksb(Jac, indx, dx)    ! dx becomes solution
    if (.not. all(ieee_is_finite(dx))) then
-     reason='nonfinite Newton direction'
-     return
+     failure_reason='nonfinite Newton direction'
+     exit
    endif
 
    ! --- Modify dx
@@ -433,8 +432,8 @@ module implicit_solve_module
    slope = dot_product(gpsi, dx)
    if (slope >= 0._wp) dx = -gpsi ! fallback direction, not a substitute solution
    if (.not. all(ieee_is_finite(dx))) then
-     reason='nonfinite modified Newton direction'
-     return
+     failure_reason='nonfinite modified Newton direction'
+     exit
    endif
 
    ! implement active-set methods
@@ -474,6 +473,7 @@ module implicit_solve_module
      res_trial  = x_trial - (x0 + dt*g_trial)
      phi_new    = 0.5_wp * dot_product(res_trial, res_trial)
 
+     ! save best function evaluation
      call remember_trial(g_trial,phi_new)
      if (.not. ieee_is_finite(phi_new)) then
        lambda=lambda*shrink
@@ -494,8 +494,8 @@ module implicit_solve_module
    if(.not. accepted)then
      x_trial = x_try + dampen*dx
      if (.not. all(ieee_is_finite(x_trial))) then
-       reason='nonfinite trial state'
-       return
+       failure_reason='nonfinite trial state'
+       exit
      endif
      if(any(x_trial < lower) .or. any(x_trial > upper)) &
      call fix_ovshoot(x_trial, lower, upper, dclamp)
@@ -505,25 +505,27 @@ module implicit_solve_module
    x_try  = x_trial
    call dx_dt(base, result%stats, fuseStruct, x_try, g_x, Jg)  ! compute analytical Jacobian
    if (.not. all(ieee_is_finite(g_x))) then
-     reason='nonfinite updated RHS'
-     return
+     failure_reason='nonfinite updated RHS'
+     exit
    endif
    res = x_try - (x0 + g_x*dt)
    phi = 0.5_wp * dot_product(res, res)
+
+   ! save best function evaluation
    call remember_trial(g_x,phi)
    if (.not. ieee_is_finite(phi)) then
-     reason='nonfinite updated residual'
-     return
+     failure_reason='nonfinite updated residual'
+     exit
    endif
    if (.not. all(ieee_is_finite(Jg))) then
-     reason='nonfinite updated Jacobian'
-     return
+     failure_reason='nonfinite updated Jacobian'
+     exit
    endif
 
    ! Check the actual residual after every update, including iteration 100.
    ! A small state increment is not an alternative successful exit.
    if (residual_closed(x0,x_try,dt*g_x,res,phi,solver%err_iter_func,dry_tol)) then
-     success=.true.
+     converged=.true.
      exit
    endif
 
@@ -531,48 +533,56 @@ module implicit_solve_module
    ! tolerance can still make meaningful progress. Continue until residual
    ! closure, no representable change, or exhaustion of the iteration budget.
    if (all(x_try == x_old)) then
-     reason='Newton stagnation with unclosed residual'
+     failure_reason='Newton stagnation with unclosed residual'
      exit
    endif
- end do
- end subroutine try_newton
+ end do  ! loop through iterations
 
- subroutine recover_trial(reason)
- USE conserve_clamp_module, only: conserve_clamp     ! conservative nonconvergence recovery
- character(*), intent(in) :: reason
- real(wp) :: x_try(size(x0))
- logical(lgt) :: isClamped
+ ! ----- handle the extremely rare case of non-convergence -----
+ if( .not. converged)then
 
- ! An unclosed residual is not a Newton solution. Nevertheless, advance
- ! the interval with the best finite RHS and its matching fluxes, using
- ! the existing mass-conserving correction. Track this separately.
- result%stats%nonconverged=1
- result%message=trim(result%message)//trim(reason)
- if (have_best) then
-   x_try=x0+dt*g_best
-   if (all(ieee_is_finite(x_try))) then
-     fuseStruct%step%flux=flux_best
-     call XTRY_2_STR(x0,fuseStruct%step%state0)
-     call XTRY_2_STR(x_try,fuseStruct%step%state1)
-     call conserve_clamp(fuseStruct,dt,isClamped)
-     call STR_2_XTRY(fuseStruct%step%state1,x_try)
-     if (all(ieee_is_finite(x_try))) then
-       ! Recompute derived storage fields after correcting the active stores.
-       call XTRY_2_STR(x_try,fuseStruct%step%state1)
-       ! Reconstruct the returned tendency from the conservative endpoint.
-       call XTRY_2_STR((x_try-x0)/dt,fuseStruct%step%dx_dt)
-       result%stats%accepted=1
-       result%stats%clamped=isClamped
-       result%stats%best_merit=phi_best
-       call finish_soil_trial(fuseStruct,dt,soil_recovered,result)
-       return
-     endif
+   result%stats%nonconverged=1
+   result%message=trim(result%message)//trim(failure_reason)
+
+   ! use dx/dt = g(x_best) and its matching fluxes
+   if( .not. have_best)then
+     result%message=trim(result%message)//'; no usable conservative fallback'
+     return
    endif
+   x_try = x0 + dt*g_best
+   if (.not. all(ieee_is_finite(x_try))) then
+     result%message=trim(result%message)//'; no usable conservative fallback'
+     return
+   endif
+   fuseStruct%step%flux = flux_best
+
+   ! test bounds violations: if bounds exceeded, then clamp and disaggregate fluxes (conserve mass)
+   call XTRY_2_STR(x0, fuseStruct%step%state0)
+   call XTRY_2_STR(x_try, fuseStruct%step%state1)
+   call conserve_clamp(fuseStruct, dt, isClamped)
+   call STR_2_XTRY(fuseStruct%step%state1, x_try)
+   if (.not. all(ieee_is_finite(x_try))) then
+     result%message=trim(result%message)//'; no usable conservative fallback'
+     return
+   endif
+
+   ! update derived states and tendency after the conservative correction
+   call XTRY_2_STR(x_try, fuseStruct%step%state1)
+   call XTRY_2_STR((x_try-x0)/dt, fuseStruct%step%dx_dt)
+   result%stats%clamped = isClamped
+   result%stats%best_merit = phi_best
+
+ endif  ! if not converged
+
+ ! save final state
+ result%stats%accepted=1
+ if (converged) then
+   call finish_soil_trial(fuseStruct,dt,soil_converged,result)
+ else
+   call finish_soil_trial(fuseStruct,dt,soil_recovered,result)
  endif
 
- ! No physical payload is committed on failure.
- result%message=trim(result%message)//'; no usable conservative fallback'
- end subroutine recover_trial
+ contains
 
  ! Record the best finite residual evaluation including RHS-only trials.
  ! Store fluxes at evaluation time, not from whichever trial ran last.
