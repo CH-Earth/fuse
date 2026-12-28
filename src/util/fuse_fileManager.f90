@@ -75,6 +75,9 @@ contains
 
   subroutine read_fuse_control_file(info, ierr, message)
   use tomlf_all, only: toml_table, toml_array, toml_error, toml_key, toml_value ! data types
+  use metrics, only: valid_metric, valid_transformation
+  use info_types, only: differentiable_solver_config
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use tomlf_all, only: toml_load, get_value, len                                ! procedures
   
   ! Purpose: Reads FUSE control file (TOML version) AND populates info structure
@@ -98,6 +101,8 @@ contains
   integer(i4b) :: istat
   integer(i4b) :: n, i, j, k
   integer(i4b) :: nVars
+  real(wp) :: obsolete_floor
+  logical(lgt) :: obsolete_floor_seen
   character(len=256) :: lookup
   character(len=:), allocatable :: name
   
@@ -109,6 +114,9 @@ contains
 
   ! ----- initialize flag to write time series (modified if exist in the TOML) -----
   info%config%write_timeseries = .true.
+  info%config%physics_mode = "original"
+  info%config%diff_solver = differentiable_solver_config()
+  obsolete_floor_seen = .false.
 
   ! ----- load the root TOML table -----
   call toml_load(tbl, trim(info%config%cli_opts%control_file), error=error)
@@ -157,6 +165,30 @@ contains
         ! ---- files: suffixes ----
         case ("input.hydromet_suffix"        ); call get_value(subtable, trim(keys(j)%key), info%files%suffix_hydromet  , stat=istat)
         case ("input.elevbands_suffix"       ); call get_value(subtable, trim(keys(j)%key), info%files%suffix_elev_bands, stat=istat)
+
+        ! ---- pathway selection and differentiable solver controls ----
+        case ("model.physics_mode")
+          call get_value(subtable, trim(keys(j)%key), name, stat=istat)
+          if (istat == 0) then
+            if ((name == "original" .and. len(name) == 8) .or. &
+                (name == "differentiable" .and. len(name) == 14)) then
+              info%config%physics_mode = name
+            else
+              message=trim(message)//"invalid model.physics_mode: "//name
+              ierr=20; return
+            endif
+          endif
+        case ("differentiable_solver.err_iter_func")
+          call get_value(subtable, trim(keys(j)%key), info%config%diff_solver%err_iter_func, stat=istat)
+        case ("differentiable_solver.err_iter_dx")
+          call get_value(subtable, trim(keys(j)%key), info%config%diff_solver%err_iter_dx, stat=istat)
+        case ("differentiable_solver.fracstate_min")
+          ! Preserve parsing of old, inactive differentiable controls in
+          ! original mode. In differentiable mode give a migration diagnostic.
+          call get_value(subtable, trim(keys(j)%key), obsolete_floor, stat=istat)
+          obsolete_floor_seen = .true.
+        case ("differentiable_solver.max_timestep_minutes")
+          call get_value(subtable, trim(keys(j)%key), info%config%diff_solver%max_timestep_minutes, stat=istat)
 
         ! ---- files: settings filenames ----
         case ("model.decisions_file"         ); call get_value(subtable, trim(keys(j)%key), info%files%m_decisions      , stat=istat)
@@ -256,6 +288,48 @@ contains
     end do  ! (looping through sub-sections)
   end do  ! (looping through sections)
 
+  ! Only original physics needs the historical numerics file.
+  if (info%config%physics_mode == "original") then
+    if (.not.allocated(info%files%mod_numerix)) then
+      message=trim(message)//"model.numerics_file is required for original physics"
+      ierr=20; return
+    endif
+  else
+    if (obsolete_floor_seen) then
+      message=trim(message)//"remove differentiable_solver.fracstate_min; the lower storage bound is now zero"
+      ierr=20; return
+    endif
+    associate(solver => info%config%diff_solver)
+      if (.not. all(ieee_is_finite([solver%err_iter_func, solver%err_iter_dx, &
+                                   solver%max_timestep_minutes]))) then
+        message=trim(message)//"differentiable_solver values must be finite"
+        ierr=20; return
+      endif
+      if (solver%err_iter_func <= 0._wp .or. solver%err_iter_dx <= 0._wp) then
+        message=trim(message)//"differentiable_solver iteration tolerances must be positive"
+        ierr=20; return
+      endif
+      if (solver%max_timestep_minutes <= 0._wp) then
+        message=trim(message)//"differentiable_solver.max_timestep_minutes must be positive"
+        ierr=20; return
+      endif
+    end associate
+  endif
+
+  ! Validate the objective before reading data or creating output files.
+  if (.not.allocated(info%config%metric) .or. .not.allocated(info%config%transfo)) then
+    message=trim(message)//'calibration.metric and calibration.transfo are required'
+    ierr=20; return
+  endif
+  if (.not.valid_metric(info%config%metric)) then
+    message=trim(message)//'invalid calibration.metric: '//info%config%metric
+    ierr=20; return
+  endif
+  if (.not.valid_transformation(info%config%transfo) .or. len_trim(info%config%transfo)>len(TRANSFO)) then
+    message=trim(message)//'invalid calibration.transfo: '//info%config%transfo
+    ierr=20; return
+  endif
+
   ! ----- no model write for calibration -----
 
   if (trim(info%config%cli_opts%runmode) == 'sce')  info%config%write_timeseries = .false.
@@ -346,7 +420,7 @@ contains
   suffix_hydromet   = trim(info%files%suffix_hydromet)
   suffix_elev_bands = trim(info%files%suffix_elev_bands)
   CONSTRAINTS       = trim(info%files%constraints)
-  MOD_NUMERIX       = trim(info%files%mod_numerix)
+  if (info%config%physics_mode == "original") MOD_NUMERIX = trim(info%files%mod_numerix)
   M_DECISIONS       = trim(info%files%m_decisions)
 
   FMODEL_ID         = trim(info%config%fmodel_id)

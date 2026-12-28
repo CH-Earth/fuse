@@ -21,7 +21,6 @@ contains
 
     USE fuse_globaldata,   only: FUSE_VERSION, FUSE_BUILDTIME, FUSE_GITBRANCH, FUSE_GITHASH
     USE fuse_globaldata,   only: do_mizuRoute
-    USE fuse_globaldata,   only: ncid_out
     
     USE globaldata,        only: routeMethods ! mizuRoute
     
@@ -39,7 +38,7 @@ contains
 
     ! locals
     integer(i4b) :: nPar, nObs, nSpat1, nSpat2, n_bands, n_seg
-    integer(i4b) :: ierr, ivar 
+    integer(i4b) :: ierr, ivar, ncid_out
     integer(i4b) :: varid, varid_time, varid_time_bnds, varid_lat, varid_lon
     integer(i4b) :: varid_band, varid_param, varid_seg, varid_method
     integer(i4b) :: dim_time, dim_bnds, dim_x, dim_y 
@@ -145,6 +144,18 @@ contains
       ierr = nf90_put_att(ncid_out, varid, "units",     trim(VUNIT(ivar))); call handle_err(ierr)
       ierr = nf90_put_att(ncid_out, varid, "_FillValue", NA_VALUE_OUT);     call handle_err(ierr)
 
+      ! The time coordinate remains the interval midpoint. Storage is sampled
+      ! at its upper bound; rates refer to the interval itself.
+      select case(trim(VNAME(ivar)))
+      case('tens_1','tens_1a','tens_1b','free_1','watr_1','tens_2','free_2','free_2a','free_2b', &
+           'watr_2','swe_tot','swe_z')
+        ierr = nf90_put_att(ncid_out, varid, "time_sampling", "end_of_interval"); call handle_err(ierr)
+      case default
+        if (trim(VUNIT(ivar)) == 'mm/day' .or. trim(VUNIT(ivar)) == 'm3/s') then
+          ierr = nf90_put_att(ncid_out, varid, "time_sampling", "interval_rate"); call handle_err(ierr)
+        end if
+      end select
+
       ! Optional: parameter sensitivity var for each flux
       if (isFlux(ivar)) then
         ierr = nf90_def_var(ncid_out, trim(VNAME(ivar))//"__dFlux_dParam", NF90_FLOAT, dimids_par, varid)
@@ -199,6 +210,7 @@ contains
     end if
 
     ! Global attributes
+    ierr = nf90_put_att(ncid_out, NF90_GLOBAL, "physics_mode", trim(info%config%physics_mode)); call handle_err(ierr)
     ierr = nf90_put_att(ncid_out, NF90_GLOBAL, "software",        "FUSE");               call handle_err(ierr)
     ierr = nf90_put_att(ncid_out, NF90_GLOBAL, "fuse_version",    trim(FUSE_VERSION));   call handle_err(ierr)
     ierr = nf90_put_att(ncid_out, NF90_GLOBAL, "fuse_build_time", trim(FUSE_BUILDTIME)); call handle_err(ierr)

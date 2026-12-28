@@ -48,3 +48,15 @@ Elevation bands are required when the snow module is active because they
 provide the topographic variation in temperature and precipitation
 needed to represent snow processes. See
 [Model inputs](../files/input_files.md) for details.
+
+### Elevation-band area fractions
+
+The area fractions must sum to one for each unmasked land unit.
+The common NetCDF reader retains the historical absolute sum tolerance
+of 0.01. If differentiable temperature-index snow physics is selected,
+model setup also checks the existing snow-kernel tolerance of 0.000001
+before creating parameter or time-series output files. Inputs exceeding
+that tolerance are rejected with the cell indices and actual sum.
+Weights are used as supplied, not normalized. Zero-area bands and masked
+land units retain their existing treatment. No stricter check is imposed
+by this rule in original physics or when snow is disabled.

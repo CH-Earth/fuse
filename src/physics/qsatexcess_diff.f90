@@ -23,17 +23,13 @@ contains
   USE model_defn                                        ! model definition structure
   USE model_defnames
   USE nr, ONLY : gammp                                  ! interface for the incomplete gamma function
-  USE smoothers, only : smax,dsmax                      ! smoothed max function, derivative
+  use smoothers, only: smooth_power, power_eps
   IMPLICIT NONE
   ! input-output
   type(fuse_work), intent(inout)         :: fuseStruct  ! fuse work structure
   logical(lgt), intent(in), optional     :: want_dflux  ! if we want flux derivatives
   ! internal variables -- vic
-  real(wp)                               :: u,xp        ! temporary variables
-  real(wp)                               :: ds_dx       ! derivative of saturated area w.r.t. x
-  real(wp)                               :: dx_du       ! derivative of smooth max(u,0) w.r.t. u
-  real(wp)                               :: du_dw       ! derivative of u w.r.t. w
-  real(wp)                               :: ds_dw       ! derivative of saturated area w.r.t. w
+  real(wp) :: u, unsaturated, d_unsat_du, ds_dw
   ! internal variables -- topmodel
   REAL(WP)                               :: TI_SAT      ! topographic index where saturated
   REAL(WP)                               :: TI_LOG      ! critical value of topo index in log space
@@ -45,8 +41,6 @@ contains
   ! derivatives
   logical(lgt)                           :: comp_dflux  ! flag to compute flux derivatives
   integer(i4b)                           :: iState      ! state index  
-  real(wp), parameter                    :: ms=1.e-4_wp ! smoothing in smax function 
-
   real(wp) :: w, wmax, b
   
   ! -------------------------------------------------------------------------------------------------
@@ -79,17 +73,12 @@ contains
 
     ! ----- compute flux ----------------------------------------------------------------------------
     u  = 1._wp - w/wmax
-    xp = smax(u, 0._wp, ms)   ! smooth version of max(u,0)
-    M_FLUX%SATAREA = 1._wp - xp**b
+    call smooth_power(u, b, power_eps, unsaturated, d_unsat_du)
+    M_FLUX%SATAREA = 1._wp - unsaturated
 
-    ! ----- compute derivatives ---------------------------------------------------------------------
     if(comp_dflux)then
-
-      ! compute derivative w.r.t. saturated area
-      ds_dx = -b*xp**(b - 1._wp)  ! derivative of saturated area w.r.t. xp
-      dx_du = dsmax(u, 0._wp, ms) ! derivative of smooth max(u,0) w.r.t. u
-      du_dw = -1._wp/wmax         ! derivative of u w.r.t. w
-      ds_dw = du_dw*dx_du*ds_dx   ! derivative of saturated area w.r.t. w
+      ! The two minus signs from the area and normalized deficit cancel.
+      ds_dw = d_unsat_du/wmax
 
       ! since WATR_1 is the sum of individual state variables (e.g., WATR_1=TENS_1+FREE_1) simply copy derivative
       do iState=1,nState

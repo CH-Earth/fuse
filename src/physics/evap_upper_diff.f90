@@ -22,7 +22,7 @@ contains
   USE work_types, only: fuse_work                       ! fuse work type
   USE model_defn                                        ! model definition structure
   USE model_defnames                                    ! model definition names
-  use smoothers, only : sfrac, dsfrac                   ! smoothed fraction, derivative
+  use smoothers, only : smooth_fraction, evap_eps      ! normalized softplus fraction and width
   IMPLICIT NONE
   ! input-output
   type(fuse_work), intent(inout)         :: fuseStruct  ! fuse work structure
@@ -30,15 +30,15 @@ contains
   ! local variables
   logical(lgt)                           :: comp_dflux  ! flag to compute flux derivatives
   integer(i4b)                           :: iState      ! state index
-  real(wp)                               :: phi         ! smoothed fraction of total tension storage (0,1]
-  real(wp)                               :: phi_1a      ! smoothed fraction of primary tension storage (0,1]
-  real(wp)                               :: phi_1b      ! smoothed fraction of secondary tension storage (0,1]
+  real(wp)                               :: phi         ! smoothed fraction of total tension storage [0,1]
+  real(wp)                               :: phi_1a      ! smoothed fraction of primary tension storage [0,1]
+  real(wp)                               :: phi_1b      ! smoothed fraction of secondary tension storage [0,1]
   real(wp)                               :: maxRate     ! maximum forcing
   real(wp)                               :: maxRate_1a  ! maximum forcing for the primary tension tank
   real(wp)                               :: maxRate_1b  ! maximum forcing for the secondary tension tank
-  real(wp)                               :: dphi_dx     ! derivative in fraction w.r.t. storage
+  real(wp)                               :: dphi_dz     ! derivative w.r.t. dimensionless storage
+  real(wp)                               :: dphi_dx     ! derivative w.r.t. storage
   real(wp)                               :: devap_dx    ! derivative in evaporation w.r.t. storage
-  real(wp), parameter                    :: ms=1.e-4_wp ! smoothing in sfrac(smax) function
   ! -------------------------------------------------------------------------------------------------
   ! associate variables with elements of data structure
   associate(&
@@ -62,8 +62,8 @@ contains
    ! --------------------------------------------------------------------------------------
  
     ! calculate the smoothed fraction of tension storage (NOTE: use WATR_1)
-    phi_1a = sfrac(TSTATE%TENS_1A, DPARAM%MAXTENS_1A, ms)
-    phi_1b = sfrac(TSTATE%TENS_1B, DPARAM%MAXTENS_1B, ms)
+    call smooth_fraction(TSTATE%TENS_1A/DPARAM%MAXTENS_1A, evap_eps, phi_1a, dphi_dz)
+    call smooth_fraction(TSTATE%TENS_1B/DPARAM%MAXTENS_1B, evap_eps, phi_1b, dphi_dz)
     
     ! calculate the maximum evap rate for the storage
     SELECT CASE(SMODL%iESOIL)
@@ -93,8 +93,10 @@ contains
     M_FLUX%EVAP_1B = 0._wp
 
     select case(SMODL%iARCH1)
-     case(iopt_tension1_1); phi = sfrac(TSTATE%TENS_1, DPARAM%MAXTENS_1, ms)
-     case(iopt_onestate_1); phi = sfrac(TSTATE%WATR_1, DPARAM%MAXTENS_1, ms) ! NOTE: use WATR_1
+     case(iopt_tension1_1)
+      call smooth_fraction(TSTATE%TENS_1/DPARAM%MAXTENS_1, evap_eps, phi, dphi_dz)
+     case(iopt_onestate_1) ! NOTE: use WATR_1
+      call smooth_fraction(TSTATE%WATR_1/DPARAM%MAXTENS_1, evap_eps, phi, dphi_dz)
     end select ! no need for default because checked above
 
     ! calculate the maximum evap rate for the upper layer
@@ -110,13 +112,10 @@ contains
     ! ----- compute derivatives ---------------------------------------------------------
     if(comp_dflux)then
      
-     ! calculate the derivative in the smoothed fraction of tension storage
-     select case(SMODL%iARCH1)
-      case(iopt_tension1_1); dphi_dx = dsfrac(TSTATE%TENS_1, DPARAM%MAXTENS_1, ms)
-      case(iopt_onestate_1); dphi_dx = dsfrac(TSTATE%WATR_1, DPARAM%MAXTENS_1, ms) ! NOTE: use WATR_1
-     end select ! no need for default because checked above
+     ! Chain the dimensionless derivative to physical storage.
+     dphi_dx = dphi_dz/DPARAM%MAXTENS_1
 
-     ! calculate the derivative in the maximum rate
+     ! Differentiate the evaporation flux at fixed maximum rate.
      devap_dx = maxRate*dphi_dx
     
      ! populate derivative vector 

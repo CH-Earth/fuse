@@ -1,8 +1,14 @@
 module smoothers
+  use nrtype, only: wp
 
   implicit none
 
   private
+  ! Dimensionless trial width for the differentiable two-store configuration.
+  real(wp), parameter, public :: power_eps = 1.e-6_wp
+  ! Dimensionless trial width for upper-layer evaporation.
+  real(wp), parameter, public :: evap_eps = 1.e-3_wp
+  public :: smooth_power, smooth_fraction
   public:: sigmoid,dsigmoid
   public:: LOGISMOOTH
   public:: smoother
@@ -12,6 +18,63 @@ module smoothers
   public:: sclamp,dsclamp
 
 contains
+
+  ! Factorized softplus power for x >= 0, p > 0, eps > 0.
+  ! eps is the unnormalized softplus value at zero (tau*log(2)).
+  ! No upper clamp: groundwater may exceed its reference scale.
+  ! Solver trial inputs must respect the physical nonnegative domain.
+  ! dfdp is the direct exponent partial at fixed x and eps.
+  pure elemental subroutine smooth_power(x, p, eps, f, dfdx, dfdp)
+    use nrtype, only: wp
+    implicit none
+    real(wp), intent(in) :: x, p, eps
+    real(wp), intent(out) :: f, dfdx
+    real(wp), intent(out), optional :: dfdp
+    real(wp) :: tau, q, s, s1, ratio, factor, elasticity
+
+    tau = eps/log(2._wp)
+    ! Stable softplus on the physical domain: avoid exp(x/tau).
+    q = exp(-x/tau)
+    s = x + tau*log(1._wp + q)
+    s1 = 1._wp + tau*log(1._wp + exp(-1._wp/tau))
+    ratio = s/s1
+    factor = ratio**(p - 1._wp)
+    f = x*factor
+    ! x*s'(x)/s(x), bounded in [0,1] on the physical domain.
+    elasticity = (x/s)/(1._wp + q)
+    dfdx = factor*(1._wp + (p - 1._wp)*elasticity)
+    if (present(dfdp)) dfdp = f*log(ratio)
+  end subroutine smooth_power
+
+  ! Normalized softplus approximation of min(z,1), z >= 0, eps > 0:
+  ! f = 1 - softplus(1-z)/softplus(1), tau = eps/log(2).
+  ! f(0)=0, 0 <= f <= min(z,1), f approaches 1 as z increases.
+  ! eps is the unnormalized softplus value at zero, as in smooth_power.
+  ! min/abs below are stable log-sum-exp identities, not flux clamps.
+  ! dfdz and optional dfdeps are partials at fixed eps and z, respectively.
+  pure elemental subroutine smooth_fraction(z, eps, f, dfdz, dfdeps)
+    real(wp), intent(in) :: z, eps
+    real(wp), intent(out) :: f, dfdz
+    real(wp), intent(out), optional :: dfdeps
+    real(wp) :: tau, d, q, q0, l, l0, s1, ds1_dtau, ds_dtau
+
+    tau = eps/log(2._wp)
+    d = 1._wp - z
+    q = exp(-abs(d)/tau)
+    q0 = exp(-1._wp/tau)
+    l = log(1._wp + q)
+    l0 = log(1._wp + q0)
+    s1 = 1._wp + tau*l0
+    ! Evaluate the softplus difference directly to avoid losing dry storage
+    ! to cancellation in 1 - softplus(1-z)/softplus(1).
+    f = (min(z,1._wp) + tau*(l0-l))/s1
+    dfdz = exp(min(d,0._wp)/tau)/((1._wp + q)*s1)
+    if (present(dfdeps)) then
+      ds1_dtau = l0 + (1._wp/tau)*(q0/(1._wp + q0))
+      ds_dtau = l + (abs(d)/tau)*(q/(1._wp + q))
+      dfdeps = ((1._wp-f)*ds1_dtau - ds_dtau)/(s1*log(2._wp))
+    endif
+  end subroutine smooth_fraction
 
   ! ---------------------------------------------------------------------------------------
   ! ---------------------------------------------------------------------------------------

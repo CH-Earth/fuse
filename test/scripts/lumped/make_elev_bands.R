@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 #
-# make_elevation_bands.R
+# make_elev_bands.R
 #
 # Create a FUSE elevation-band NetCDF file from:
 #   1. a DEM GeoTIFF;
@@ -9,7 +9,7 @@
 #
 # Usage:
 #
-#   Rscript make_elevation_bands.R \
+#   Rscript make_elev_bands.R \
 #       <dem.tif> \
 #       <catchment.shp> \
 #       <band_width_m> \
@@ -17,7 +17,7 @@
 #
 # Example:
 #
-#   Rscript make_elevation_bands.R \
+#   Rscript make_elev_bands.R \
 #       CAN_05BB001_dem.tif \
 #       CAN_05BB001_lumped.shp \
 #       100 \
@@ -31,47 +31,34 @@ library(ncdf4)
 # Read and validate command-line arguments
 # ----------------------------------------------------------------------
 
-debug <- TRUE
+args <- commandArgs(trailingOnly = TRUE)
 
-if (debug) {
-
-  dem_file    <- "../CAN_05BB001/lumped/input/geospatial/tif/CAN_05BB001_merit_hydro_elv.tif"
-  basin_file  <- "../CAN_05BB001/lumped/input/geospatial/shp/CAN_05BB001_lumped.shp"
-  band_width  <- 100
-  output_file <- "../CAN_05BB001/lumped/input/CAN_05BB001_elev_bands.nc"
-
-} else {
-
-  args <- commandArgs(trailingOnly = TRUE)
-  
-  if (length(args) != 4) {
-    stop(
-      paste(
-        "Usage:",
-        "Rscript make_elevation_bands.R",
-        "<dem.tif> <catchment.shp> <band_width_m> <output.nc>"
-      )
+if (length(args) != 4) {
+  stop(
+    paste(
+      "Usage:",
+      "Rscript make_elev_bands.R",
+      "<dem.tif> <catchment.shp> <band_width_m> <output.nc>"
     )
-  }
-  
-  dem_file <- args[1]
-  basin_file <- args[2]
-  band_width <- as.numeric(args[3])
-  output_file <- args[4]
-  
-  if (!file.exists(dem_file)) {
-    stop("DEM file not found: ", dem_file)
-  }
-  
-  if (!file.exists(basin_file)) {
-    stop("Catchment shapefile not found: ", basin_file)
-  }
-  
-  if (!is.finite(band_width) || band_width <= 0) {
-    stop("The elevation-band width must be a positive number.")
-  }
+  )
+}
 
-} # debug switch
+dem_file <- args[1]
+basin_file <- args[2]
+band_width <- as.numeric(args[3])
+output_file <- args[4]
+
+if (!file.exists(dem_file)) {
+  stop("DEM file not found: ", dem_file)
+}
+
+if (!file.exists(basin_file)) {
+  stop("Catchment shapefile not found: ", basin_file)
+}
+
+if (!is.finite(band_width) || band_width <= 0) {
+  stop("The elevation-band width must be a positive number.")
+}
 
 # ----------------------------------------------------------------------
 # Read the DEM and catchment polygon
@@ -156,7 +143,10 @@ band_raster <- ifel(
 # cellSize() gives appropriate cell areas for both projected and
 # longitude-latitude rasters.
 
-cell_area <- cellSize(dem_basin, unit = "m")
+# Exclude cells outside the catchment and holes in the DEM before
+# computing band areas. Normalizing fractions alone can hide excess area.
+cell_area <- cellSize(dem_basin, unit = "m", mask = TRUE)
+valid_area_m2 <- global(cell_area, "sum", na.rm = TRUE)[1, 1]
 
 band_results <- vector("list", number_of_bands)
 
@@ -197,6 +187,14 @@ band_table <- band_table[
 
 if (nrow(band_table) == 0) {
   stop("No non-empty elevation bands were produced.")
+}
+
+# Check absolute area before normalization or writing the output file.
+band_area_m2 <- sum(band_table$area_m2)
+if (!is.finite(valid_area_m2) || valid_area_m2 <= 0 ||
+    abs(band_area_m2 - valid_area_m2) > 1e-8 * valid_area_m2) {
+  stop(sprintf("Elevation bands cover %.12g m2 but valid DEM cells cover %.12g m2.",
+               band_area_m2, valid_area_m2))
 }
 
 # Renumber after removing empty bands.

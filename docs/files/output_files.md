@@ -43,6 +43,20 @@ The output file always contains
 When elevation bands are enabled, variables associated with snow
 processes include an additional elevation-band dimension.
 
+### Temporal convention
+
+The `time` coordinate is the interval midpoint and `time_bnds` gives its
+lower and upper bounds. Storage outputs (soil water and basin/band SWE)
+represent the upper bound (`time_sampling = "end_of_interval"`). Water
+flux rates, including band snowfall and melt, refer to the same interval
+(`time_sampling = "interval_rate"`). The initial storage is not written
+as a separate record. A balance using consecutive output states therefore
+uses the fluxes of the later record; the first interval requires independent
+initial storage. Older files without these attributes use beginning-of-interval
+storage and lagged band snowfall/melt. When the snow scheme is disabled,
+band snow outputs are zero on active cells and fill outside the domain
+(previously the inactive band buffer was undefined). Do not mix conventions.
+
 ## Parameter values
 
 The parameter file contains the parameter values used during the model

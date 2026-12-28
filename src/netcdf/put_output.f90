@@ -7,8 +7,7 @@ module put_output_module
   use iso_fortran_env, only: real32
 
   use netcdf, only: &
-      NF90_WRITE, NF90_NOERR, &
-      nf90_open, nf90_close, nf90_inq_varid, nf90_put_var, nf90_put_att
+      nf90_inq_varid, nf90_put_var
 
   use handle_err_module, only: handle_err
 
@@ -21,7 +20,7 @@ module put_output_module
 
 contains
 
-  subroutine put_output(info, work, domain, istart_sim, istart_in, numtim)
+  subroutine put_output(info, work, domain, ncid_out, istart_sim, istart_in, numtim)
 
   ! -------------------------------------------------------------------------------------
   ! Creator:
@@ -39,15 +38,15 @@ contains
   use varextract_module, only: varextract_3d
 
   ! metadata / config
-  use model_defn,    only: fname_netcdf_runs
   use metaoutput,    only: noutvar, vname, vtype
   use multiparam,    only: numpar
   use multibands,    only: n_bands
   use multiforce,    only: time_steps, nspat1, nspat2
 
   ! global
-  USE fuse_globaldata,   only: do_mizuRoute
-  USE fuse_globaldata,   only: ncid_out
+  USE fuse_globaldata,   only: do_mizuRoute, NA_VALUE_SP
+  use model_defn,        only: SMODL
+  use model_defnames,    only: iopt_temp_index
 
   implicit none
 
@@ -56,6 +55,7 @@ contains
   type(fuse_work)   , intent(inout) :: work           ! work structures that depend on npar/nState
   type(domain_data) , intent(inout) :: domain         ! domain structures that hold 3-d data
 
+  integer(i4b),      intent(in)     :: ncid_out     ! owned by fuse_evaluate
   integer(i4b),      intent(in)     :: istart_sim
   integer(i4b),      intent(in)     :: istart_in
   integer(i4b),      intent(in)     :: numtim
@@ -82,7 +82,7 @@ contains
   real(wp), dimension(numtim)   :: time_steps_sub
   real(wp), dimension(2,numtim) :: time_bounds_sub
 
-  integer(i4b)  :: iRoute
+  integer(i4b)  :: iRoute, iBand, iTime
 
   character(len=32) :: subname
   subname="put_output.f90/"
@@ -106,10 +106,7 @@ contains
   start4_param = (/1, 1, 1, istart_sim/)
   count4_param = (/nspat1, nspat2, numpar,  numtim/)
 
-  ! open file (already defined elsewhere via DEF_OUTPUT)
-  ierr = nf90_open(trim(fname_netcdf_runs), NF90_WRITE, ncid_out)
-  call handle_err(ierr, trim(subname)//":nf90_open")
-    
+  ! The evaluation supplies an open handle for this trajectory.
   ! loop through desired output variables
   ! NOTE: Does not execute loop if nOutput=0
   do iOut = 1, info%config%nOutput
@@ -144,7 +141,7 @@ contains
           count3_reach = (/     1, info%space%n_seg, numtim/)
 
           select case (trim(vname(ivar)))
-            case ('q_reach'); avar_2d_reach = domain%river_network%method(iRoute)%streamflow(:,:)
+            case ('q_reach'); avar_2d_reach = domain%river_network%method(iRoute)%streamflow(:,1:numtim)
             case default;     stop trim(subname)//":unknown reach var:"//trim(vname(ivar))
           end select
 
@@ -155,20 +152,38 @@ contains
 
       case (VAR_BAND)
 
-        ! 4-d elevation band variable (stored in domain%bands_var)
+        ! Band states and interval fluxes are saved together at sub_idx+1.
         select case (trim(vname(ivar)))
-          case ('swe_z');     avar_4d_band = domain%bands_var(:,:,:,1:numtim)%swe
-          case ('snwacml_z'); avar_4d_band = domain%bands_var(:,:,:,1:numtim)%snowaccmltn
-          case ('snwmelt_z'); avar_4d_band = domain%bands_var(:,:,:,1:numtim)%snowmelt
-          case default;       stop trim(subname)//":unknown band var:"//trim(vname(ivar))
+        case ('swe_z', 'snwacml_z', 'snwmelt_z')
+          if (SMODL%iSNOWM == iopt_temp_index) then
+            select case (trim(vname(ivar)))
+            case ('swe_z');     avar_4d_band = domain%bands_var(:,:,:,2:numtim+1)%swe
+            case ('snwacml_z'); avar_4d_band = domain%bands_var(:,:,:,2:numtim+1)%snowaccmltn
+            case ('snwmelt_z'); avar_4d_band = domain%bands_var(:,:,:,2:numtim+1)%snowmelt
+            end select
+          else
+            ! The inactive snow scheme does not initialize the band buffer.
+            ! Report zero on active cells and fill outside the domain, rather
+            ! than reading undefined memory. This changes output only.
+            avar_4d_band = 0._real32
+            do iTime = 1, numtim
+              do iBand = 1, n_bands
+                where (domain%elev_mask)
+                  avar_4d_band(:,:,iBand,iTime) = real(NA_VALUE_SP, kind=real32)
+                end where
+              end do
+            end do
+          end if
+        case default
+          stop trim(subname)//":unknown band var:"//trim(vname(ivar))
         end select
-   
+
         ierr = nf90_put_var(ncid_out, ivar_id, avar_4d_band, start=start4_band, count=count4_band)
         call handle_err(ierr, trim(subname)//":nf90_put_var(4d band):"//trim(vname(ivar)))
 
       case (VAR_OBS)
 
-        ierr = nf90_put_var(ncid_out, ivar_id, work%obs%q, start=start2_obs, count=count2_obs)
+        ierr = nf90_put_var(ncid_out, ivar_id, work%obs%q(:,1:numtim), start=start2_obs, count=count2_obs)
         call handle_err(ierr, trim(subname)//":nf90_put_var(2d):"//trim(vname(ivar)))
 
       case default

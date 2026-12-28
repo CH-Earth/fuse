@@ -2,7 +2,7 @@ MODULE SELECTMODL_MODULE
 IMPLICIT NONE
 CONTAINS
 ! ---------------------------------------------------------------------------------------
-SUBROUTINE SELECTMODL(FUSE_ID,ERR,MESSAGE)
+SUBROUTINE SELECTMODL(FUSE_ID,PHYSICS_MODE,ERR,MESSAGE)
 ! ---------------------------------------------------------------------------------------
 ! Creator:
 ! --------
@@ -19,11 +19,12 @@ USE model_defn,ONLY:NDEC,SMODL,AMODL,&                ! defines model decisions
   LIST_RFERR,LIST_ARCH1,LIST_ARCH2,LIST_QSURF,LIST_QPERC,LIST_ESOIL,&
   LIST_QINTF,LIST_Q_TDH,LIST_SNOWM,LIST_INTRC
 USE model_defnames,ONLY:DESC_STR2INT
-USE model_numerix,only:solution_method,temporal_error_control
+USE model_numerix,only:solution_method,temporal_error_control,implicit_euler,ts_fixed
 IMPLICIT NONE
 ! Input
 !INTEGER(I4B), INTENT(IN), OPTIONAL     :: FUSE_ID     ! identifier for FUSE model
 CHARACTER(LEN=*), INTENT(IN), OPTIONAL :: FUSE_ID     ! identifier for FUSE model
+CHARACTER(LEN=*), INTENT(IN)           :: PHYSICS_MODE
 ! Output
 INTEGER(I4B), INTENT(OUT)              :: ERR         ! error code
 CHARACTER(LEN=*), INTENT(OUT)          :: MESSAGE     ! error message
@@ -240,8 +241,14 @@ SELECT CASE (NAME_FMT)
   DECISION='INTRC'; CALL MAKE_MODEL(IX_INTRC,DECISION,SMODL%MNAME)
 END SELECT
 ! add the numerix info
-DECISION='NMETH'; CALL MAKE_MODEL(SOLUTION_METHOD,DECISION,SMODL%MNAME)
-DECISION='SSTEP'; CALL MAKE_MODEL(TEMPORAL_ERROR_CONTROL,DECISION,SMODL%MNAME)
+IF (PHYSICS_MODE == 'differentiable') THEN
+  ! Preserve the existing fixed implicit Euler model-name convention.
+  DECISION='NMETH'; CALL MAKE_MODEL(IMPLICIT_EULER,DECISION,SMODL%MNAME)
+  DECISION='SSTEP'; CALL MAKE_MODEL(TS_FIXED,DECISION,SMODL%MNAME)
+ELSE
+  DECISION='NMETH'; CALL MAKE_MODEL(SOLUTION_METHOD,DECISION,SMODL%MNAME)
+  DECISION='SSTEP'; CALL MAKE_MODEL(TEMPORAL_ERROR_CONTROL,DECISION,SMODL%MNAME)
+ENDIF
 CONTAINS
 ! ---------------------------------------------------------------------------------------
 SUBROUTINE MAKE_MODEL(IX,CNAME,MNAME)

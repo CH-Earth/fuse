@@ -1,6 +1,7 @@
 module physics_diff_module
 
   use nrtype
+  use info_types, only: differentiable_solver_config
   use domain_types, only: domain_data
   use work_types,   only: fuse_work
 
@@ -11,11 +12,14 @@ module physics_diff_module
 
 contains
 
-  subroutine physics_diff(work, dt_full,            &
+  subroutine physics_diff(work, solver, dt_full,            &
                           sub_idx, iSpat1, iSpat2,  &
                           ierr, message)
 
-  use implicit_solve_module,   only: implicit_solve
+  use implicit_solve_module, only: solve_implicit_trial
+  use soil_integration_module, only: soil_result, soil_failed, soil_recovered, &
+                                     commit_soil_result, publish_soil_diagnostics
+  use str_2_xtry_module, only: STR_2_XTRY
   use update_swe_diff_module,  only: update_swe_diff
 
   ! model options
@@ -25,6 +29,7 @@ contains
   implicit none
 
   type(fuse_work)       , intent(inout) :: work           ! work structures that depend on npar/nState
+  type(differentiable_solver_config), intent(in) :: solver
   real(wp)              , intent(in)    :: dt_full        ! time step length
   integer(i4b)          , intent(in)    :: sub_idx, iSpat1, iSpat2
   
@@ -32,7 +37,7 @@ contains
   character(len=*)      , intent(out)   :: message
 
   ! locals
-  character(len=1024)       :: cmessage
+  type(soil_result) :: result
 
   ierr = 0
   message = "physics_diff/"
@@ -46,7 +51,15 @@ contains
       call UPDATE_SWE_DIFF(work, dt_full)
 
     case (iopt_no_snowmod)
-      call QRAINERROR()
+      ! QRAINERROR uses legacy globals, not the active differentiable work.
+      ! The current differentiable allowlist supports multiplicative error only.
+      select case(SMODL%iRFERR)
+        case (iopt_multiplc_e)
+          work%step%flux%eff_ppt = work%step%force%ppt * work%par%param_adjust%RFERR_MLT
+        case default
+          message=trim(message)//'unsupported rainfall error model in differentiable no-snow physics'
+          ierr=10; return
+      end select
 
     case default
       message=trim(message)//'unknown SMODL%iSNOWM option'
@@ -67,8 +80,24 @@ contains
   ! soil physics
   ! -------------------------
   
-  call implicit_solve(work, work%num%x0, work%num%x1, nState, ierr, cmessage)
-  if (ierr /= 0) then; message=trim(message)//trim(cmessage); return; end if
+  if (size(work%num%x1)/=NSTATE) then
+    result%stats%nonconverged=1
+    result%message='implicit_solve/invalid state dimension'
+  else
+    call solve_implicit_trial(work,solver,dt_full,work%num%x0,result)
+  endif
+  call publish_soil_diagnostics(result%stats)
+  if (result%status==soil_failed) then
+    ierr=1
+    message=trim(message)//trim(result%message)
+    return
+  endif
+  if (result%status==soil_recovered) then
+    print *, 'WARNING: '//trim(result%message)//'; conservative fallback. Clamp = ',result%stats%clamped, &
+             ' iterations = ',result%stats%max_iterations,' best residual merit = ',result%stats%best_merit
+  endif
+  call commit_soil_result(work,result)
+  call STR_2_XTRY(result%state1,work%num%x1)
 
   end subroutine physics_diff
 

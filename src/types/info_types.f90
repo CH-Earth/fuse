@@ -9,6 +9,7 @@ module info_types
  public :: time_info
  public :: space_info
  public :: fuse_info
+ public :: differentiable_solver_config
 
  ! --------------------------------------------------------------------------------------
  
@@ -121,6 +122,7 @@ module info_types
 
    real(wp) :: deltim_days
    logical(lgt) :: aggregate_sim = .false.
+   integer(i4b) :: model_index_offset = 0 ! q_obs index minus model index (equal resolution only)
 
  end type qobs_time_info
 
@@ -255,6 +257,14 @@ module info_types
  ! -------------------------------------------------------------------------------------
 
 
+ ! Configuration for the existing fixed-step differentiable Newton solver.
+ ! Independent of the original solver's numerics file and global decisions.
+ type :: differentiable_solver_config
+  real(wp) :: err_iter_func = 1.e-12_wp ! threshold on half squared residual norm
+  real(wp) :: err_iter_dx = 1.e-12_wp   ! scaled state increment tolerance
+  real(wp) :: max_timestep_minutes = 1440._wp ! upper limit on forcing interval
+ end type differentiable_solver_config
+
  type :: run_config
 
   ! provenance
@@ -265,6 +275,8 @@ module info_types
 
   ! model selection
   character(len=:), allocatable :: fmodel_id
+  character(len=14) :: physics_mode = "original" ! forward equations, independent of CLI runmode
+  type(differentiable_solver_config) :: diff_solver
 
   ! model information
   integer(i4b)       :: nState = -9999
