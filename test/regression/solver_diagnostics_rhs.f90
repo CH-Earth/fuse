@@ -98,6 +98,8 @@ contains
         J_g(1,:)=[-.6_wp,.5_wp,0._wp]
         J_g(2,:)=[.5_wp,-1.1_wp,.5_wp]
         J_g(3,:)=[0._wp,.5_wp,-.6_wp]
+      case (15) ! Break the Jacobian only after the first half-step.
+        if (fuseStruct%step%state0%watr_1>50._wp) J_g(1,1)=ieee_value(0._wp,ieee_quiet_nan)
       case (11)
         J_g(1,1)=ieee_value(0._wp,ieee_quiet_nan)
       end select

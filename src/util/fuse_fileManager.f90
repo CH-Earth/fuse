@@ -102,7 +102,7 @@ contains
   integer(i4b) :: n, i, j, k
   integer(i4b) :: nVars
   real(wp) :: obsolete_floor
-  logical(lgt) :: obsolete_floor_seen, cv_controls, newton_controls
+  logical(lgt) :: obsolete_floor_seen, cv_controls, newton_controls, refinement_seen
   character(len=256) :: lookup
   character(len=:), allocatable :: name
   
@@ -117,6 +117,7 @@ contains
   info%config%physics_mode = "original"
   info%config%diff_solver = differentiable_solver_config()
   obsolete_floor_seen = .false.
+  refinement_seen = .false.
   cv_controls = .false.
   newton_controls = .false.
 
@@ -198,6 +199,9 @@ contains
         case ("differentiable_solver.cvodes_qatol")
           cv_controls=.true.
           call get_value(subtable, trim(keys(j)%key), info%config%diff_solver%cvodes_qatol, stat=istat)
+        case ("differentiable_solver.euler_substeps")
+          refinement_seen=.true.
+          call get_value(subtable, trim(keys(j)%key), info%config%diff_solver%euler_substeps, stat=istat)
         case ("differentiable_solver.err_iter_func")
           newton_controls=.true.
           call get_value(subtable, trim(keys(j)%key), info%config%diff_solver%err_iter_func, stat=istat)
@@ -311,6 +315,16 @@ contains
   end do  ! (looping through sections)
 
   associate(s => info%config%diff_solver)
+    if (refinement_seen) then
+      if (info%config%physics_mode/="differentiable".or.s%backend/="implicit_euler") then
+        message=trim(message)//"euler_substeps requires differentiable implicit_euler"
+        ierr=20; return
+      endif
+      if (s%euler_substeps<1) then
+        message=trim(message)//"euler_substeps must be positive"
+        ierr=20; return
+      endif
+    endif
     if (s%backend=="cvodes") then
       if (info%config%physics_mode/="differentiable") then
         message=trim(message)//"cvodes requires model.physics_mode = differentiable"

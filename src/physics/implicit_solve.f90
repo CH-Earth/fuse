@@ -17,7 +17,7 @@ module implicit_solve_module
  implicit none
 
  private
- public :: implicit_solve, solve_implicit_trial, diff_max_iterations
+ public :: implicit_solve, solve_implicit_trial, solve_refined_trial, diff_max_iterations
  integer(i4b), parameter :: diff_max_iterations = 100 ! existing Newton iteration limit
 
  contains
@@ -130,6 +130,83 @@ module implicit_solve_module
  end subroutine implicit_solve
 
  ! Evaluate an interval without changing the caller or publishing counters.
+ ! Refine soil time only. Each substep uses the same forcing and PET rates.
+ ! The driver commits once, after every Newton solve has closed its residual.
+ subroutine solve_refined_trial(base,solver,dt,x0,result)
+ use info_types, only: differentiable_solver_config
+ type(fuse_work), intent(in) :: base
+ type(differentiable_solver_config), intent(in) :: solver
+ real(wp), intent(in) :: dt,x0(:)
+ type(soil_result), intent(out) :: result
+ type(soil_result) :: part
+ real(wp) :: x(size(x0)),h
+ integer :: j
+
+ if (solver%euler_substeps<1.or.size(x0)/=2.or.nstate/=2) then
+   result%message='invalid two-store refinement'
+   return
+ endif
+ h=dt/real(solver%euler_substeps,wp)
+ x=x0
+ do j=1,solver%euler_substeps
+   call solve_implicit_trial(base,solver,h,x,part)
+   associate(total=>result%stats,s=>part%stats)
+     total%rhs_calls=total%rhs_calls+s%rhs_calls
+     total%jac_calls=total%jac_calls+s%jac_calls
+     total%max_iterations=max(total%max_iterations,s%max_iterations)
+     total%nonconverged=total%nonconverged+s%nonconverged
+     total%rejected=total%rejected+s%rejected
+   end associate
+   ! A conservative recovery is not a backward Euler root. Never include
+   ! it or any partial trajectory in a refinement experiment.
+   if (part%status/=soil_converged) then
+     write(result%message,'(a,i0,a,a)') 'Euler refinement failed at substep ',j,': ',trim(part%message(:190))
+     return
+   endif
+   call STR_2_XTRY(part%state1,x)
+   if (j==1) then
+     result%state0=part%state0
+     result%amount=part%amount
+   else
+     associate(a=>result%amount,b=>part%amount)
+       a%eff_ppt=a%eff_ppt+b%eff_ppt
+       a%qsurf=a%qsurf+b%qsurf
+       a%evap_1=a%evap_1+b%evap_1
+       a%evap_2=a%evap_2+b%evap_2
+       a%qperc_12=a%qperc_12+b%qperc_12
+       a%qintf_1=a%qintf_1+b%qintf_1
+       a%qbase_2=a%qbase_2+b%qbase_2
+       a%oflow_1=a%oflow_1+b%oflow_1
+       a%oflow_2=a%oflow_2+b%oflow_2
+     end associate
+   endif
+ enddo
+ result%dt=dt
+ result%state1=part%state1
+ result%dx_dt=part%dx_dt
+ result%flux=part%flux  ! retain endpoint saturated area
+ associate(f=>result%flux,a=>result%amount)
+   f%eff_ppt=a%eff_ppt/dt
+   f%qsurf=a%qsurf/dt
+   f%evap_1=a%evap_1/dt
+   f%evap_2=a%evap_2/dt
+   f%qperc_12=a%qperc_12/dt
+   f%qintf_1=a%qintf_1/dt
+   f%qbase_2=a%qbase_2/dt
+   f%oflow_1=a%oflow_1/dt
+   f%oflow_2=a%oflow_2/dt
+ end associate
+ ! A final-substep Jacobian does not describe the composed map.
+ result%stats%accepted=solver%euler_substeps
+ result%flux%soil_steps=result%stats%accepted
+ result%flux%soil_rhs=result%stats%rhs_calls
+ result%flux%soil_jac=result%stats%jac_calls
+ result%flux%soil_errors=result%stats%rejected
+ result%flux%soil_failures=result%stats%nonconverged
+ result%flux%soil_max_iter=result%stats%max_iterations
+ result%status=soil_converged
+ end subroutine solve_refined_trial
+
  subroutine solve_implicit_trial(base,solver,dt,x0,result)
  use info_types, only: differentiable_solver_config
  implicit none

@@ -19,7 +19,7 @@ contains
 #ifdef FUSE_HAS_CVODES
   use cvodes_soil_module, only: solve_cvodes_trial
 #endif
-  use implicit_solve_module, only: solve_implicit_trial
+  use implicit_solve_module, only: solve_implicit_trial, solve_refined_trial
   use soil_integration_module, only: soil_result, soil_failed, soil_recovered, &
                                      commit_soil_result, publish_soil_diagnostics
   use str_2_xtry_module, only: STR_2_XTRY
@@ -94,6 +94,8 @@ contains
 #endif
   else if (solver%backend/='implicit_euler') then
     result%message='unknown soil solver'
+  else if (solver%euler_substeps/=1) then
+    call solve_refined_trial(work,solver,dt_full,work%num%x0,result)
   else
     call solve_implicit_trial(work,solver,dt_full,work%num%x0,result)
   endif

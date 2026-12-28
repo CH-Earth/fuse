@@ -267,6 +267,7 @@ module info_types
   real(wp) :: cvodes_rtol = 1.e-8_wp
   real(wp) :: cvodes_atol = 1.e-10_wp    ! storage (mm)
   real(wp) :: cvodes_qatol = 1.e-10_wp   ! integrated flux (mm)
+  integer :: euler_substeps = 1
  end type differentiable_solver_config
 
  type :: run_config

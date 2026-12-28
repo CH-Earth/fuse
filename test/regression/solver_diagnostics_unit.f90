@@ -11,7 +11,7 @@ program solver_diagnostics_unit
   use multiforce, only: deltim
   use model_numerix, only: NUM_FUNCS, NUM_JACOBIAN, NUMSUB_ACCEPT, NUMSUB_REJECT, &
                            NUMSUB_NOCONV, MAXNUM_ITERNS
-  use implicit_solve_module, only: implicit_solve, diff_max_iterations, solve_implicit_trial
+  use implicit_solve_module, only: implicit_solve, diff_max_iterations, solve_implicit_trial, solve_refined_trial
   use soil_integration_module, only: soil_result, soil_failed, soil_recovered, soil_converged, commit_soil_result
   use MOD_DERIVS_DIFF_module, only: rhs_case, rhs_calls, jac_calls, exact_at
   use multistate_types, only: statev
@@ -181,6 +181,14 @@ contains
     if (work%step%state1%WATR_1/=50._wp.or.work%step%flux%EFF_PPT/=9._wp.or. &
         work%step%dx_dt%WATR_1/=123._wp.or.work%adj%df_dS(1)%QPERC_12/=8._wp) error stop 'premature commit'
     saved=result
+    rhs_case=15
+    solver%euler_substeps=2
+    call solve_refined_trial(work,solver,1._wp,x0,result)
+    solver%euler_substeps=1
+    if (result%status/=soil_failed.or.result%stats%accepted/=0.or.result%stats%nonconverged/=1.or. &
+        index(result%message,'substep 2')==0) error stop 'refinement did not reject a recovered substep'
+    call commit_soil_result(work,result)
+    if (work%step%state1%watr_1/=50._wp.or.work%step%flux%eff_ppt/=9._wp) error stop 'partial refinement commit'
 
     ! Discard a successful proposal, reuse its result for a failure and
     ! attempt to commit the failed result. Neither operation changes work.

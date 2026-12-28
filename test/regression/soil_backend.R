@@ -81,7 +81,14 @@ run <- function(id,settings=character(),expected=NULL,mode=1L,model=cfg,solve_fa
 run("unknown",'backend = "other"',"invalid differentiable_solver.backend")
 run("original",cv,"cvodes requires model.physics_mode",0L)
 run("unused","cvodes_atol = 1.0e-10","cvodes tolerances require")
+run("invalid_steps","euler_substeps = 0","euler_substeps must be positive")
+run("original_steps","euler_substeps = 2","euler_substeps requires",0L)
+run("mixed_steps",c(cv,"euler_substeps = 2"),"euler_substeps requires")
 native <- run("default")
+stopifnot(identical(native,run("one","euler_substeps = 1")))
+two <- run("two","euler_substeps = 2")
+stopifnot(all(two$sub_accept==2),all(two$sub_noconv==0),!identical(two$watr_1,native$watr_1),
+          identical(two$swe_z,native$swe_z))
 stopifnot(identical(native,run("explicit",'backend = "implicit_euler"')))
 if(args[4]=="OFF") {
   run("unavailable",cv,"FUSE_SUNDIALS=ON")

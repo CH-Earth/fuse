@@ -180,11 +180,11 @@ contains
         r%stats%rejected=int(stats(i)%errors+stats(i)%quad_errors)
         r%stats%nonconverged=int(stats(i)%nonlinear_failures)
         r%stats%max_iterations=-1
-        r%flux%cv_steps=r%stats%accepted
-        r%flux%cv_rhs=r%stats%rhs_calls
-        r%flux%cv_jac=r%stats%jac_calls
-        r%flux%cv_errors=r%stats%rejected
-        r%flux%cv_failures=r%stats%nonconverged
+        r%flux%soil_steps=r%stats%accepted
+        r%flux%soil_rhs=r%stats%rhs_calls
+        r%flux%soil_jac=r%stats%jac_calls
+        r%flux%soil_errors=r%stats%rejected
+        r%flux%soil_failures=r%stats%nonconverged
         associate(b=>r%amount,f=>r%flux)
           b%eff_ppt=a(1,i)
           b%qsurf=a(2,i)

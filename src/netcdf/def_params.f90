@@ -20,7 +20,10 @@ MODULE DEF_PARAMS_MODULE
     type(differentiable_solver_config), intent(in) :: solver
     if (mode/='differentiable') return
     call handle_err(nf90_put_att(ncid,nf90_global,'soil_solver',trim(solver%backend)))
-    if (solver%backend/='cvodes') return
+    if (solver%backend=='implicit_euler') then
+      call handle_err(nf90_put_att(ncid,nf90_global,'euler_substeps',solver%euler_substeps))
+      return
+    endif
     call handle_err(nf90_put_att(ncid,nf90_global,'cvodes_method','BDF, dense numerical Jacobian, quadrature control'))
     call handle_err(nf90_put_att(ncid,nf90_global,'cvodes_rtol',solver%cvodes_rtol))
     call handle_err(nf90_put_att(ncid,nf90_global,'cvodes_atol_mm',solver%cvodes_atol))

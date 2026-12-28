@@ -867,3 +867,69 @@ Independent numerical solver and integration-accuracy comparisons
 are deferred to WB3b.3b (SUNDIALS). The manufactured solutions,
 zero-storage, constitutive, water-balance, physics-mode and stress
 regressions remain the verification suite for WB3b.3a.
+
+### WB3b.4 numerical convergence
+
+Run from the repository root with a SUNDIALS-enabled release executable
+and the existing R regression dependencies (ncdf4 and jsonlite).
+
+```bash
+b="$PWD/cmake-build-wb3b4-ON"
+ctest --test-dir "$b" -R '^soil_convergence$' --no-tests=error -V
+out="$HOME/data/fuse/convergence/wb3b4-$(date +%Y%m%d-%H%M%S)"
+Rscript test/regression/soil_convergence.R "$out" --exe "$b/bin/fuse.exe"
+```
+
+The output directory must be new. Allow about 200 MB. The quick CTest
+uses the storm case through eight substeps. The full run uses 45 fresh
+processes for CAN_05BB001 with a single parameter set per configuration.
+
+* **storm** uses 180 synthetic days with storms, drying, snow and gamma routing.
+* **pulse** uses 180 synthetic days with a single pulse, no snow and no routing.
+* **field** uses the 8,400-day forcing record (1987 through 2009) with snow
+  and gamma routing. Errors cover the full simulation, including initial
+  conditions and spin-up. This is a numerical comparison within FUSE.
+  Observed discharge is not the reference.
+
+For each configuration the runner verifies matching forcing and band files,
+time coordinates, physical parameters, snow storage and effective precipitation.
+Snow and routing operate once per daily interval. Each Euler substep sees
+the same effective precipitation and PET rates. For other runs, enable
+refinement in an existing differentiable implicit Euler configuration with
+the integer key `euler_substeps = 8` in `[differentiable_solver]`. The default
+of one preserves the original solver and conservative recovery. Above one,
+a failed or recovered substep invalidates the interval and stops the run.
+The experiment also rejects any recovery in the single-step runs.
+The substep amounts are summed before conversion to mean rates. Saturated
+area is an endpoint fraction. No sensitivity of the composite map is supplied.
+
+| Series | Settings |
+|---|---|
+| native | Daily backward Euler with the usual Newton controls |
+| BE1 through BE64 | 1, 2, 4, 8, 16, 32, 64 equal steps per day, half squared residual threshold 1e-20, increment tolerance 1e-12 |
+| BDF5 through BDF11 | CVODES relative tolerance 1e-5 through 1e-11 by decades, both absolute tolerances 0.01 times the relative tolerance in mm |
+
+Read `summary.csv` for the five primary variables and `errors.csv` for all
+state, water rate and area comparisons. All RMSEs use BDF11 as the numerical
+reference. Daily RMSE uses BE1. The observed order is log2 of the preceding
+RMSE divided by the current RMSE. The summary reports the final halving.
+The independent double-precision linear recession check in `zero_storage_unit`
+compares the discrete solution, accumulated discharge and continuous solution.
+
+The fixture checks require strictly decreasing Euler RMSE and final order
+between 0.8 and 1.2. Reference movement (BDF10 vs BDF11) must be below 1%
+of the finest Euler RMSE. The default BDF error (BDF8 vs BDF11) and Newton
+control effect (native vs BE1) must each be below 5% of that RMSE.
+Zero differences may reflect Float32 NetCDF rounding. These are fixture
+acceptance criteria, not general error guarantees.
+
+`work_balance.csv` reports solver work, elapsed seconds per process and
+upper and lower storage residuals reconstructed from Float32 daily data.
+The first interval lacks a saved starting state and is excluded from the
+balances. Each maximum absolute residual must be at most 0.001 mm.
+CVODES error-test failures count retries, not Euler fallbacks. Timings
+include file I/O and process startup and are unsuitable for speed claims.
+`convergence.pdf` shows the Euler refinements. `plan.csv`, `environment.txt`,
+controls, logs and NetCDF files retain the run evidence. A successful run
+writes `status.txt` containing PASS. On failure inspect the last scenario
+and solver printed by the script and its log before repeating in a new directory.

@@ -15,7 +15,7 @@ program zero_storage_unit
   use str_2_xtry_module, only: STR_2_XTRY
   use mod_derivs_diff_module, only: MOD_DERIVS_DIFF
   use soil_evaluate_module, only: evaluate_soil
-  use implicit_solve_module, only: implicit_solve, solve_implicit_trial
+  use implicit_solve_module, only: implicit_solve, solve_implicit_trial, solve_refined_trial
   use soil_integration_module, only: soil_result, soil_converged
   use overshoot_module, only: get_bounds
   use conserve_clamp_module, only: conserve_clamp
@@ -248,9 +248,41 @@ program zero_storage_unit
   call STR_2_XTRY(work%step%state1,y)
   call require(.not.clamped.and.all(y==x),'no false groundwater capacity clamp')
   print *, 'PASS: standalone conservative clamp at zero, no groundwater reference-scale clamp'
+  call refinement_check()
   print *, 'PASS: zero storage unit, production implicit steps=',step_count
 
 contains
+
+  subroutine refinement_check()
+    type(differentiable_solver_config) :: cfg
+    type(soil_result) :: r
+    real(wp), parameter :: dt=.7_wp, start(2)=[0._wp,520._wp], k=.4_wp
+    real(wp) :: exact, discrete, err, previous, order
+    integer :: level
+    context='fixed-step refinement'
+    ! The preceding fixture has QB_POWR=1. Set a known non-stiff rate.
+    work%par%param_derive%qbsat=k*MPARAM%MAXWATR_2
+    work%step%flux=zero_flux
+    work%step%force%pet=0._wp
+    cfg%err_iter_func=1.e-20_wp
+    exact=start(2)*exp(-dt*k)
+    do level=0,6
+      cfg%euler_substeps=2**level
+      call solve_refined_trial(work,cfg,dt,start,r)
+      call require(r%status==soil_converged.and.r%stats%accepted==cfg%euler_substeps,'incomplete refinement')
+      discrete=start(2)/(1._wp+dt*k/cfg%euler_substeps)**cfg%euler_substeps
+      call require(abs(r%state1%watr_2-discrete)<1.e-9_wp,'discrete backward Euler solution')
+      call require(r%state0%watr_2==start(2).and.r%state1%watr_1==0,'interval endpoints')
+      call require(abs(r%amount%qbase_2-(start(2)-discrete))<1.e-9_wp,'sum of substep amounts')
+      call require(abs(r%flux%qbase_2*dt-r%amount%qbase_2)<1.e-11_wp,'interval mean')
+      call require(.not.allocated(r%df_dS),'partial derivative published as interval derivative')
+      err=abs(r%state1%watr_2-exact)
+      if (level>0) order=log(previous/err)/log(2._wp)
+      previous=err
+    enddo
+    call require(abs(order-1._wp)<.02_wp,'first-order recession convergence')
+    print *, 'PASS: analytical recession, order at 32 to 64 substeps = ',order
+  end subroutine
 
   subroutine require(condition,label)
     logical, intent(in) :: condition

@@ -386,7 +386,7 @@ MODULE fuse_evaluate_module
                                 dt_sub, dt_full,         &
                                 ierr, cmessage)
           if (ierr /= 0) then
-            if (info%config%diff_solver%backend=='cvodes') then
+            if (info%config%diff_solver%backend=='cvodes'.or.info%config%diff_solver%euler_substeps>1) then
               block
                 character(96) :: location
                 write(location,'(a,i0,a,i0,a,i0,a)') 'forcing index ',in_idx,', cell (',iSpat1,',',iSpat2,'): '
