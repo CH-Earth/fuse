@@ -252,5 +252,57 @@ early <- analyze_century(incomplete)
 stopifnot(nrow(early$comparison_summary)==0L,all(early$global_summary$verified_triplets==0L),
           nrow(early$failed_runs)==1L,file.info(file.path(incomplete,"century_overview.pdf"))$size>1000)
 cat("PASS: Century reporting before any verified triplet\n")
+# Exercise the four-way path with a deliberate Euler fallback, a CVODES
+# convergence retry, a wrong forcing, a missing member and a broken route.
+source(file.path(script_dir,"four_way_helpers.R"))
+source(file.path(script_dir,"four_way_summary.R"))
+three_members <- four_members
+three_comparisons <- four_pairs
+cfg <- config
+cfg$four_way <- TRUE
+cfg$cvodes_tolerances <- c(rtol=1e-8,atol=1e-10,qatol=1e-10)
+cfg$keep_trajectories <- 0L
+cfg$retain_fallback_trajectories <- TRUE
+for(k in c("differentiable","cvodes")) {
+  dir <- make_dir(file.path(folder,"controls",k))
+  ctl <- write_controls(dir,k,"CAN_05BB001",theta,folder,cfg,c(0,1))
+  lines <- read_lines(file.path(dir,ctl))
+  stopifnot(all(four_settings(k,cfg$cvodes_tolerances) %in% lines),!any(grepl("^numerics_file",lines)))
+}
+m <- members
+m$cvodes <- members$modern
+m$cvodes$directory <- make_dir(file.path(folder,"cvodes"))
+m$cvodes$solver["maxnum_iter"] <- NA_real_
+m$cvodes$solver["mean_noconv"] <- .4
+m$cvodes$elapsed <- 2
+m$differentiable$solver["mean_noconv"] <- .2
+qdir <- make_dir(file.path(folder,"quartet"))
+q <- finish_three_way(qdir,m,"TEST",1L,cfg)
+stopifnot(q$quartet$status=="QUARTET",q$quartet$routing_passed,nrow(q$variables)==90L,
+          nrow(q$comparisons)==6L,file.exists(file.path(qdir,"daily.rds")))
+x <- solver_pairs(q$quartet,q$runs[4:1,],q$routing,q$comparisons,q$variables,5)
+stopifnot(x$euler_fallback_intervals==1,x$cvodes_nonlinear_failures==2,x$runtime_ratio==2)
+near(x$qperc_12_rmse,.25)
+bad <- m
+bad$cvodes$daily$eff_ppt[2] <- bad$cvodes$daily$eff_ppt[2]+1e-8
+stopifnot(summarize_three_way(bad,"TEST",2L,cfg)$triplet$status=="QUARTET")
+bad$cvodes$daily$eff_ppt[2] <- 123
+expect_error(summarize_three_way(bad,"TEST",2L,cfg))
+bad <- m
+bad$cvodes$daily$q_routed[2] <- 123
+r <- finish_three_way(make_dir(file.path(folder,"badroute")),bad,"TEST",2L,cfg)
+stopifnot(!r$quartet$routing_passed,is.null(r$comparisons),is.null(r$variables))
+bad$cvodes <- broken$differentiable
+f <- finish_three_way(make_dir(file.path(folder,"failed")),bad,"TEST",3L,cfg)
+stopifnot(f$quartet$status=="FAILED",is.null(f$comparisons))
+archived$implementations <- four_members
+saveRDS(archived,file.path(qdir,"experiment.rds"))
+for(name in c("quartet","runs","comparisons","variables","routing","water_balance"))
+  write.csv(rbind(q[[name]],r[[name]],f[[name]]),file.path(qdir,paste0(name,".csv")),row.names=FALSE)
+a <- analyze_century(qdir)
+stopifnot(nrow(a$solver_pairs)==1L,nrow(a$failed_quartets)==2L,
+          nrow(a$comparison_summary)==6L,a$solver_summary$quartets[2]==0L,
+          is.na(a$global_summary$fallback_intervals[4]),is.na(a$global_summary$max_newton_iterations[4]))
+cat("PASS: four-way contracts, failed and unaudited groups, solver accounting and paired runtime\n")
 unlink(folder,recursive=TRUE)
 cat("PASS: trajectory/ensemble PDFs and durable triplet summaries\n")

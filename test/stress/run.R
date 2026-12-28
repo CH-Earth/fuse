@@ -9,17 +9,24 @@ script_dir <- dirname(normalizePath(script))
 source(file.path(script_dir, "manifest_helpers.R"))
 args <- commandArgs(trailingOnly = TRUE)
 if ("--help" %in% args) {
-  cat("Rscript test/stress/run.R [--manifest PATH] [--pilot] [--three-way]\n",
+  cat("Rscript test/stress/run.R [--manifest PATH] [--pilot] [--three-way | --four-way]\n",
       "Default manifest: test/stress/manifest.R\n",sep="")
   quit(status = 0)
 }
-cli <- parse_stress_cli(args,script_dir,c("--pilot","--three-way"))
+cli <- parse_stress_cli(args,script_dir,c("--pilot","--three-way","--four-way"))
 args <- cli$flags
 source(cli$manifest)
 stress_manifest_defaults()
 source(file.path(script_dir, "stress_helpers.R"))
 source(file.path(script_dir, "diagnostics.R"))
-three_way <- "--three-way" %in% args
+four_way <- "--four-way" %in% args
+if(four_way && "--three-way" %in% args) stop("Select one comparison mode")
+three_way <- four_way || "--three-way" %in% args
+if(four_way) {
+  require_that(report_mode=="century" && exists("four_way_experiment"),"Use manifest_four_way.R")
+  three_way_experiment <- four_way_experiment
+  three_way_keep_trajectories <- keep_trajectories
+}
 validate_stress_report_mode(report_mode,three_way)
 require_that(is.numeric(summary_every_batches) && length(summary_every_batches)==1L &&
                is.finite(summary_every_batches) && summary_every_batches>=1 &&
@@ -28,6 +35,12 @@ require_that(is.logical(retain_fallback_trajectories) && length(retain_fallback_
                !is.na(retain_fallback_trajectories), "Invalid retain_fallback_trajectories")
 if (three_way) {
   source(file.path(script_dir,"three_way_helpers.R"))
+  if(four_way) {
+    source(file.path(script_dir,"four_way_helpers.R"))
+    three_members <- four_members
+    three_comparisons <- four_pairs
+    four_settings("cvodes",cvodes_tolerances)
+  }
   experiment <- three_way_experiment
   require_that(is.numeric(three_way_keep_trajectories) && length(three_way_keep_trajectories)==1L &&
                  is.finite(three_way_keep_trajectories) && three_way_keep_trajectories>=0 &&
@@ -84,6 +97,10 @@ config <- list(template_root = template_root, modern_exe = modern_exe, legacy_ex
                eval_start = eval_start, eval_last = eval_last, eval_time = eval_time,
                keep_trajectories = keep_trajectories, timeout_seconds = timeout_seconds,
                retain_fallback_trajectories = retain_fallback_trajectories)
+if(four_way) {
+  config$four_way <- TRUE
+  config$cvodes_tolerances <- cvodes_tolerances
+}
 if(three_way) {
   config$decisions <- three_decisions
   config$inactive_legacy <- three_inactive
@@ -107,6 +124,10 @@ if(three_way) {
   signature$implementations <- implementations
   signature$decisions <- config$decisions
   signature$hashes <- c(signature$hashes,tools::md5sum(file.path(script_dir,"three_way_helpers.R")))
+}
+if(four_way) {
+  signature$cvodes_tolerances <- cvodes_tolerances
+  signature$hashes <- c(signature$hashes,tools::md5sum(file.path(script_dir,"four_way_helpers.R")))
 }
 signature_file <- file.path(run_dir, "experiment.rds")
 if (file.exists(signature_file)) {
@@ -140,16 +161,16 @@ cat("Manifest:",cli$manifest,"\nExperiment:", run_dir, "\n",
 theta_for <- function(id) {
   setNames(as.numeric(unlist(ensemble[id, active_parameters], use.names = FALSE)), active_parameters)
 }
-pair_dir <- function(basin, id) file.path(run_dir, if(three_way) "triplets" else "pairs", basin, sprintf("p%04d", id))
+pair_dir <- function(basin, id) file.path(run_dir, if(four_way) "quartets" else if(three_way) "triplets" else "pairs", basin, sprintf("p%04d", id))
 finish_group <- function(folder, members, basin, id) {
   if(three_way) finish_three_way(folder,members,basin,id,config) else
     finish_pair(folder,members$modern,members$legacy,basin,id,config)
 }
 group_ok <- function(report) {
-  if(three_way) report$triplet$status=="TRIPLET" else report$pair$status=="PAIRED"
+  if(four_way) report$quartet$status=="QUARTET" else if(three_way) report$triplet$status=="TRIPLET" else report$pair$status=="PAIRED"
 }
 route_ok <- function(report) group_ok(report) && !is.null(report$routing) &&
-  all(report$routing$status=="PASS") && (!three_way || nrow(report$routing)==3L)
+  all(report$routing$status=="PASS") && (!three_way || nrow(report$routing)==length(implementations))
 attempt_dir <- function(folder) make_dir(tempfile("attempt-", tmpdir = make_dir(folder)))
 
 # ---- Per-basin preflight ---------------------------------------------------
@@ -205,15 +226,23 @@ for (i in seq_len(nrow(jobs))) {
   if (file.exists(path)) reports[[job_key(j$basin, j$parameter_set)]] <- readRDS(path)
 }
 
-save_reports <- function() {
-  for (name in c(if(three_way) c("triplet","comparisons") else "pair",
+save_reports <- function(progress=FALSE) {
+  for (name in c(if(four_way) c("quartet","comparisons") else if(three_way) c("triplet","comparisons") else "pair",
                  "runs", "variables", "routing", "water_balance")) {
+    # The full experiment has over a million variable rows. Each group
+    # already has an atomic checkpoint. Publish large tables at the end.
+    if(four_way && progress && name!="quartet") next
     rows <- lapply(reports, function(x) x[[name]])
     x <- do.call(rbind, rows)
-    if (!is.null(x)) write.csv(x, file.path(run_dir, paste0(name, ".csv")), row.names = FALSE)
+    target <- file.path(run_dir,paste0(name,".csv"))
+    if (!is.null(x)) {
+      temp <- tempfile(tmpdir=run_dir)
+      write.csv(x,temp,row.names=FALSE)
+      require_that(file.rename(temp,target),"Cannot publish CSV")
+    } else if(four_way && file.exists(target)) unlink(target)
   }
 }
-save_reports()
+save_reports(progress=four_way)
 fatal_contract <- function(report) any(report$runs$status == "CONTRACT_FAILED")
 if (any(vapply(reports, fatal_contract, logical(1))) && !retry_failed)
   stop("Earlier input/parameter/time contract failed. Inspect runs.csv before continuing.")
@@ -259,19 +288,21 @@ if (nrow(jobs)) {
       }
       reports[[job_key(j$basin, j$parameter_set)]] <- r
       cat(j$basin, sprintf("%04d", j$parameter_set),
-          if(three_way) r$triplet$status else r$pair$status,
+          if(four_way) r$quartet$status else if(three_way) r$triplet$status else r$pair$status,
           paste(r$runs$implementation,r$runs$status,sep="=",collapse=" "),
           "routing", if(route_ok(r)) "PASS" else "FAIL/INCOMPLETE", "\n")
       fatal <- fatal || fatal_contract(r)
     }
     # Every result.rds is durable even if CSV publication is less frequent.
-    if (fatal || b %% summary_every_batches==0L || b==length(batches)) save_reports()
+    if (fatal || b %% summary_every_batches==0L || (!four_way && b==length(batches)))
+      save_reports(progress=!fatal)
     if (fatal) stop("Worker or input/parameter/time contract failure. Inspect runs.csv and logs.")
   }
 }
-selected <- Filter(function(x) (if(three_way) x$triplet$parameter_set else x$pair$parameter_set) <= limit, reports)
+if(four_way) save_reports()
+selected <- Filter(function(x) (if(four_way) x$quartet$parameter_set else if(three_way) x$triplet$parameter_set else x$pair$parameter_set) <= limit, reports)
 paired <- sum(vapply(selected,group_ok,logical(1)))
-label <- if(three_way) "triplets" else "pairs"
+label <- if(four_way) "quartets" else if(three_way) "triplets" else "pairs"
 cat(sprintf("%d/%d %s verified. Results: %s\n", paired, length(case_names) * limit, label, run_dir))
 routing_passed <- sum(vapply(selected,route_ok,logical(1)))
 cat(sprintf("%d/%d %s passed independent routing audits.\n", routing_passed, paired,label))

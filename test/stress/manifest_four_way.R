@@ -1,0 +1,23 @@
+# WB3b.5. Pilot and full run use the same archived binaries and ensemble.
+fuse_dir <- "~/models/fuse"
+legacy_dir <- "~/models/fuse-legacy"
+century_dir <- "~/data/fuse/century"
+archive <- file.path(century_dir,"executables","WB3b5")
+modern_exe <- file.path(archive,"fuse.exe")
+legacy_exe <- file.path(archive,"fuse-legacy.exe")
+case_names <- readLines(file.path(script_dir,"century_basins.txt"))
+n_parameter_sets <- 100L
+seed <- 20261226L
+n_workers <- 10L
+timeout_seconds <- 180L
+retry_failed <- FALSE
+start_date <- "1987-01-01"
+last_date <- "1989-12-31"
+eval_start <- "1988-01-01"
+eval_last <- "1989-12-31"
+four_way_experiment <- "fourway_112x100_wb3b5"
+keep_trajectories <- 1L
+retain_fallback_trajectories <- TRUE
+report_mode <- "century"
+summary_every_batches <- 10L
+cvodes_tolerances <- c(rtol=1e-8,atol=1e-10,qatol=1e-10)

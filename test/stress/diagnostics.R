@@ -204,13 +204,18 @@ wb_pair_indices <- function(n, is_state, timing_a, timing_b) {
 native_solver_fields <- c("mean_nfuncs", "mean_njacob", "mean_accept",
                           "mean_reject", "mean_noconv", "maxnum_iter")
 
-read_native_solver <- function(file) {
+read_native_solver <- function(file,cvodes=FALSE) {
   nc <- ncdf4::nc_open(file)
   on.exit(ncdf4::nc_close(nc))
   result <- setNames(numeric(length(native_solver_fields)), native_solver_fields)
   for (name in native_solver_fields) {
     require_that(name %in% names(nc$var), paste("Missing native solver statistic", name, "in", file))
     value <- nc_read(nc, name)
+    if(cvodes && name=="maxnum_iter") {
+      require_that(length(value)==1L && isTRUE(value== -1),"Expected unavailable CVODES iteration maximum")
+      result[name] <- NA_real_
+      next
+    }
     require_that(length(value) == 1L && is.finite(value) && value >= 0,
                  paste("Invalid native solver statistic", name, "in", file))
     result[name] <- value

@@ -5,20 +5,29 @@ script_dir <- dirname(normalizePath(script))
 source(file.path(script_dir,"manifest_helpers.R"))
 args <- commandArgs(TRUE)
 if ("--help" %in% args) {
-  cat("Rscript test/stress/analyze.R [--manifest PATH] [--three-way]\n",
+  cat("Rscript test/stress/analyze.R [--manifest PATH] [--three-way | --four-way]\n",
       "Default manifest: test/stress/manifest.R\n",sep="")
   quit(status=0)
 }
-cli <- parse_stress_cli(args,script_dir,"--three-way")
+cli <- parse_stress_cli(args,script_dir,c("--three-way","--four-way"))
 args <- cli$flags
 source(cli$manifest)
 stress_manifest_defaults()
-validate_stress_report_mode(report_mode,"--three-way" %in% args)
-if("--three-way" %in% args) {
+four_way <- "--four-way" %in% args
+if(four_way && "--three-way" %in% args) stop("Select one comparison mode")
+validate_stress_report_mode(report_mode,four_way || "--three-way" %in% args)
+if(four_way || "--three-way" %in% args) {
   source(file.path(script_dir,"stress_helpers.R"))
   source(file.path(script_dir,"diagnostics.R"))
   source(file.path(script_dir,"three_way_helpers.R"))
   source(file.path(script_dir,"three_way_plots.R"))
+  if(four_way) {
+    require_that(report_mode=="century" && exists("four_way_experiment"),"Use manifest_four_way.R")
+    source(file.path(script_dir,"four_way_helpers.R"))
+    source(file.path(script_dir,"four_way_summary.R"))
+    three_members <- four_members
+    three_way_experiment <- four_way_experiment
+  }
   folder <- normalizePath(file.path(century_dir,"stress",three_way_experiment),mustWork=TRUE)
   if (report_mode=="century") {
     source(file.path(script_dir,"century_summary.R"))

@@ -246,11 +246,11 @@ set_key <- function(lines, key, value) {
 
 # Labels distinguish the two physics paths of the same modern binary.
 output_convention <- function(implementation) {
-  require_that(implementation %in% c("modern","legacy","differentiable"), "Unknown implementation")
+  require_that(implementation %in% c("modern","legacy","differentiable","cvodes"), "Unknown implementation")
   if (implementation == "legacy") "legacy" else "modern"
 }
 selected_physics <- function(implementation) {
-  if (implementation == "differentiable") "differentiable" else "original"
+  if (implementation %in% c("differentiable","cvodes")) "differentiable" else "original"
 }
 verify_physics <- function(file, mode) {
   nc <- ncdf4::nc_open(file)
@@ -292,7 +292,7 @@ write_controls <- function(work, implementation, basin, theta, input, config, of
     values <- c("./", paste0(input, "/"), "./", dates, "-9999")
     for (i in seq_along(keys)) lines <- set_key(lines, keys[i], values[i])
     lines <- set_key(lines, "physics_mode", selected_physics(implementation))
-    if (implementation == "differentiable")
+    if (implementation %in% c("differentiable","cvodes"))
       lines <- lines[!grepl("^numerics_file[[:space:]]*=", lines)]
     i <- grep("^variables[[:space:]]*=", lines)
     require_that(length(i) == 1L, "Cannot locate output variables")
@@ -301,6 +301,8 @@ write_controls <- function(work, implementation, basin, theta, input, config, of
     lines <- c(lines[seq_len(i)],
                paste0('  "', output_fields, '"', c(rep(",", length(output_fields) - 1), "")),
                lines[j:length(lines)])
+    if(isTRUE(config$four_way))
+      lines <- c(lines,four_settings(implementation,config$cvodes_tolerances))
     control <- "control.toml"
   } else {
     info <- read_lines(file.path(template, "input_info.txt"))
@@ -420,7 +422,7 @@ run_member <- function(work, implementation, basin, id, theta, staged, config, o
     # Check the actual written binary parameters at their storage precision.
     parameter_output <- one_file(".", "para_(pre_out|idx)[.]nc$")
     params <- verify_parameters(parameter_output, theta)
-    solver <- read_native_solver(parameter_output)
+    solver <- read_native_solver(parameter_output,implementation=="cvodes")
     # Modern also prints the full working-precision vector on initialization.
     marker <- grep("Parameter set added to data structure:", log, fixed = TRUE)
     if (modern && length(marker)) {
@@ -445,10 +447,14 @@ run_member <- function(work, implementation, basin, id, theta, staged, config, o
       # Three-way mode requires independent mode provenance in both files.
       verify_physics(parameter_output, selected_physics(implementation))
       verify_physics(series_output, selected_physics(implementation))
+      if(isTRUE(config$four_way)) for(f in c(parameter_output,series_output))
+        verify_backend(f,implementation,config$cvodes_tolerances)
     }
     inactive <- if (is.null(config$inactive_legacy)) "qintf_1" else config$inactive_legacy
     daily <- read_output(series_output, output_convention(implementation),
                          staged$forcing, staged$weights, staged$elevation, inactive)
+    if(implementation=="cvodes")
+      daily$adaptive <- read_adaptive_work(series_output,solver,length(daily$time))
     if (!is.null(config$decisions) && !modern) {
       # The pinned legacy and modern source initialize soil at 25% of
       # reference storage and snow at zero. Only legacy exports t=0.

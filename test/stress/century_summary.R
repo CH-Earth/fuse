@@ -21,7 +21,7 @@ century_run_stats <- function(runs,routing,triplets,implementation,planned,days)
   audit_ok <- sum(routing$status=="PASS",na.rm=TRUE)
   data.frame(planned_runs=planned,attempted_runs=nrow(runs),successful_runs=nrow(valid),
              failed_runs=nrow(runs)-nrow(valid),unattempted_runs=planned-nrow(runs),
-             verified_triplets=sum(triplets$status=="TRIPLET" & triplets$time_identical &
+             verified_triplets=sum(triplets$status %in% c("TRIPLET","QUARTET") & triplets$time_identical &
                                    triplets$parameters_identical,na.rm=TRUE),
              routing_audits=nrow(routing),routing_passed=audit_ok,routing_not_passed=nrow(routing)-audit_ok,
              runs_with_noconv_stats=length(rates),runs_with_noconv=sum(rates>0),
@@ -166,18 +166,23 @@ century_overview <- function(file,basins,global,rankings) {
   tags <- c("differentiable_vs_legacy","differentiable_vs_modern","modern_vs_legacy")
   # Short labels avoid overflowing comparisons along the x axis.
   labels <- c("Diff vs legacy","Diff vs original","Original vs legacy")
+  if("cvodes" %in% impl) {
+    tags <- c(tags,"cvodes_vs_legacy","cvodes_vs_modern","differentiable_vs_cvodes")
+    labels <- c("E/L","E/M","M/L","C/L","C/M","E/C")
+  }
   group <- labels[match(rankings$comparison,tags)]
   century_box(rankings$median_q_rmse,group,labels,"Basin median daily runoff RMSE","mm/day")
   century_box(rankings$p95_q_rmse,group,labels,"Basin 95th percentile runoff RMSE","mm/day")
   century_box(rankings$median_abs_delta_KGE,group,labels,"Basin median absolute KGE difference","KGE")
   century_box(rankings$spearman,group,labels,"Parameter rank correlation","Spearman",
               ylim=c(min(.99,century_min(rankings$spearman),na.rm=TRUE),1))
-  mtext("Century | hydrological agreement",outer=TRUE,font=2)
+  mtext(if("cvodes" %in% impl) "L legacy    M modern    E implicit Euler    C CVODES" else
+          "Century | hydrological agreement",outer=TRUE,font=2)
 }
 
 analyze_century <- function(folder) {
   signature <- readRDS(file.path(folder,"experiment.rds"))
-  require_that(identical(signature$implementations,three_members),"Not a three-way experiment")
+  require_that(identical(signature$implementations,three_members),"Archived implementation list differs")
   case_names <- signature$case_names
   n <- nrow(signature$ensemble)
   days <- length(daily_axis(signature$dates[1],signature$dates[2]))
@@ -190,7 +195,8 @@ analyze_century <- function(folder) {
     }
   }
   runs <- read("runs")
-  trip <- read("triplet")
+  four <- "cvodes" %in% three_members
+  trip <- read(if(four) "quartet" else "triplet")
   routing <- read("routing",FALSE)
   comparison <- read("comparisons",FALSE)
   water <- read("water_balance",FALSE)
@@ -224,11 +230,19 @@ analyze_century <- function(folder) {
                  variable_summary=century_variable_stats(variables),
                  basin_variables=century_variable_stats(variables,TRUE),
                  worst_cases=century_worst(runs,comparison),failed_runs=subset(runs,status!="OK"))
+  if(four) {
+    output <- c(output,four_outputs(trip,runs,routing,comparison,variables,days))
+    output <- lapply(output,function(x) {
+      names(x) <- sub("triplets","quartets",names(x),fixed=TRUE)
+      x
+    })
+    global <- output$global_summary
+  }
   for(nm in names(output))
     write.csv(output[[nm]],file.path(folder,paste0("century_",nm,".csv")),row.names=FALSE)
   century_overview(file.path(folder,"century_overview.pdf"),basin_summary,global,rankings)
   print(global[c("implementation","planned_runs","attempted_runs","successful_runs","failed_runs",
-                 "verified_triplets","routing_passed","runs_with_noconv","fallback_intervals",
+                 if(four) "verified_quartets" else "verified_triplets","routing_passed","runs_with_noconv","fallback_intervals",
                  "max_daily_soil_residual_mm")],row.names=FALSE)
   print(output$comparison_summary,row.names=FALSE)
   cat("Wrote Century pooled/basin CSV summaries and century_overview.pdf (no per-basin PDFs) in",folder,"\n")

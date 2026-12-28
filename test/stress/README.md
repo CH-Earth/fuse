@@ -461,3 +461,63 @@ comparison files do not exclude reported execution statuses.
 Rscript test/stress/test_diagnostics.R
 Rscript test/stress/test_three_way.R
 ```
+
+## WB3b.5 four-way Century experiment
+
+Use the WB3b.4 source with the WB3b.5 patch, the existing legacy build
+at ~/models/fuse-legacy/bin/fuse.exe and the prepared 112 basins under
+~/data/fuse/century/domain. R needs ncdf4. The standalone manifest
+manifest_four_way.R defaults to ten workers. Adjust this before staging.
+
+```bash
+cd ~/models/fuse
+git submodule update --init -- external/toml-f external/mizuRoute external/sundials
+build="$PWD/cmake-build-wb3b5-ON"
+cmake -S . -B "$build" -DCMAKE_BUILD_TYPE=Release -DFUSE_SUNDIALS=ON \
+  -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$build/bin"
+cmake --build "$build" --parallel 4
+ctest --test-dir "$build" --output-on-failure
+bash test/stress/wb3b5.sh stage
+caffeinate -i bash test/stress/wb3b5.sh pilot
+# After 560/560 verified quartets and 560/560 routing passes
+caffeinate -i bash test/stress/wb3b5.sh full
+bash test/stress/wb3b5.sh pack
+```
+
+The wrapper copies both executables and the R scripts into
+~/data/fuse/century/executables/WB3b5 once. It checks their hashes on
+each run and saves timestamped logs. Keep both Git revisions, templates,
+inputs and staged files fixed until completion. Run only one driver at
+a time. Repeat the same pilot or full command after an interruption.
+Each completed quartet has an atomic result.rds checkpoint. Failed groups
+are retained for inspection. The default skips completed failures and
+returns a nonzero status if any selected group fails. Inspect runs.csv,
+routing.csv and the corresponding quartets/<basin>/pNNNN folders.
+Use the analyze command after a completed run to regenerate reports.
+Wait for the driver to finish before packing the summaries.
+
+The WB3b.3a seed (20261226), bounds and 100 vectors are shared across
+basins. The pilot uses vectors 1 through 5 in every basin. The full run
+reuses them for a total of 11,200 quartets or 44,800 simulations, plus
+date probes. An unsuccessful inclusive date probe is expected if the
+half_open probe succeeds. Check time_alignment.csv for 1,096 days in
+1987–1989 and 731 evaluation days in 1988–1989.
+
+Each quartet includes legacy, modern original, differentiable implicit
+Euler (one step per day) and differentiable CVODES BDF (relative tolerance
+1e-8, absolute state and quadrature tolerances 1e-10 mm). Output metadata
+checks the selected solver. Snow outputs must match between differentiable
+runs. Effective precipitation allows 2e-7 times max(1, absolute daily
+input) for quadrature and output rounding. Compare fluxes on common days
+and states on the 1,095 shared boundaries. Only complete quartets passing
+all four independent routing audits contribute to the six pair comparisons.
+
+Results live under ~/data/fuse/century/stress/fourway_112x100_wb3b5.
+Start with century_global_summary.csv and century_overview.pdf. Inspect
+century_failed_quartets.csv for exclusions. The century_solver_*.csv tables
+report Euler minus CVODES differences, CVODES/Euler cost ratios, and
+separate counts for Euler fallback, CVODES error tests and nonlinear
+convergence failures. CVODES can recover after a rejected step. Elapsed
+time includes process startup and I/O. The solver summary also excludes
+Euler fallback cases in its second row. Neither solver is an exact reference.
+The pack command refreshes the analysis and prints the summary ZIP path.

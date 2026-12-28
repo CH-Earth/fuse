@@ -118,10 +118,27 @@ summarize_three_way <- function(members, basin, id, config) {
                        legacy_status=members$legacy$status,modern_status=members$modern$status,
                        differentiable_status=members$differentiable$status,
                        time_identical=FALSE,parameters_identical=FALSE)
+  if("cvodes" %in% three_members) {
+    triplet$cvodes_status <- members$cvodes$status
+    runs$backend <- c("legacy","original","implicit_euler","cvodes")
+    if(success) {
+      # CVODES integrates the constant effective input by quadrature.
+      # Allow rounding in the single-precision daily output.
+      e <- members$differentiable$daily$eff_ppt
+      b <- members$cvodes$daily$eff_ppt
+      require_that(length(e)>0 && length(e)==length(b) &&
+                   all(is.finite(e) & is.finite(b) & abs(e-b)<=2e-7*pmax(1,abs(e))),
+                   "Euler and CVODES effective precipitation differ")
+      for(field in c("swe_tot","swe_z","snwacml_z","snwmelt_z"))
+        identical_values(members$differentiable$daily[[field]],members$cvodes$daily[[field]],
+                         paste("Euler and CVODES snow or forcing",field))
+      triplet$status <- "QUARTET"
+    }
+  }
   comparisons <- variables <- NULL
   if(success) {
     daily <- lapply(members,function(m) m$daily)
-    for(k in c("modern","differentiable")) {
+    for(k in setdiff(three_members,"legacy")) {
       identical_values(daily[[k]]$time,daily$legacy$time,"triplet actual timestamps")
       require_that(daily[[k]]$state_timing=="end_of_interval" &&
                      daily$legacy$state_timing=="start_of_interval","Wrong triplet state timing")
@@ -146,8 +163,8 @@ summarize_three_way <- function(members, basin, id, config) {
 
 finish_three_way <- function(folder, members, basin, id, config) {
   report <- summarize_three_way(members,basin,id,config)
-  success <- report$triplet$status=="TRIPLET"
-  routing_ok <- !is.null(report$routing) && nrow(report$routing)==3L && all(report$routing$status=="PASS")
+  success <- report$triplet$status %in% c("TRIPLET","QUARTET")
+  routing_ok <- !is.null(report$routing) && nrow(report$routing)==length(three_members) && all(report$routing$status=="PASS")
   # For wide experiments retain the anchor and any differentiable
   # fallback member, even when its execution/routing contracts pass.
   fallback <- isTRUE(config$retain_fallback_trajectories) &&
@@ -161,6 +178,12 @@ finish_three_way <- function(folder, members, basin, id, config) {
       if(id<=config$keep_trajectories) saveRDS(report$steps,file.path(folder,"water_balance_steps.rds"))
     }
     saveRDS(lapply(members,function(m) m$parameters),file.path(folder,"parameters.rds"))
+  }
+  if(isTRUE(config$four_way)) {
+    report$quartet <- report$triplet
+    report$triplet <- NULL
+    report$quartet$routing_passed <- routing_ok
+    if(!routing_ok) report$variables <- report$comparisons <- NULL
   }
   report$steps <- NULL
   temp <- tempfile(tmpdir=folder)
