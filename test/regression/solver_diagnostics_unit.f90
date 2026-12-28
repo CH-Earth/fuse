@@ -11,7 +11,8 @@ program solver_diagnostics_unit
   use multiforce, only: deltim
   use model_numerix, only: NUM_FUNCS, NUM_JACOBIAN, NUMSUB_ACCEPT, NUMSUB_REJECT, &
                            NUMSUB_NOCONV, MAXNUM_ITERNS
-  use implicit_solve_module, only: implicit_solve, diff_max_iterations
+  use implicit_solve_module, only: implicit_solve, diff_max_iterations, solve_implicit_trial
+  use soil_integration_module, only: soil_result, soil_failed, soil_recovered, soil_converged, commit_soil_result
   use MOD_DERIVS_DIFF_module, only: rhs_case, rhs_calls, jac_calls, exact_at
   use multistate_types, only: statev
   use multi_flux_types, only: fluxes
@@ -54,6 +55,8 @@ program solver_diagnostics_unit
   deltim = 3._wp
   interval = 1._wp
   x0 = [50._wp, 50._wp]
+
+  call check_trial_isolation()
 
   ! Poison the globals before the first solve; subsequent calls must reset them.
   NUM_FUNCS = 99; NUM_JACOBIAN = 99; NUMSUB_ACCEPT = 99
@@ -152,6 +155,67 @@ program solver_diagnostics_unit
   print *, 'PASS: differentiable solver diagnostic counters and acceptance'
 
 contains
+
+  subroutine check_trial_isolation()
+    type(soil_result) :: result, saved
+    real(wp) :: balance(2)
+    allocate(work%snow%sbands(1),work%obs%qsim_eval(1),work%num%x1(2))
+    work%snow%sbands(1)%var%SWE=31._wp
+    work%obs%qsim_eval=43._wp
+    work%num%x1=42._wp
+    work%step%route%Q_ROUTED=17._wp
+    NUM_FUNCS=88
+    NUM_JACOBIAN=89
+    NUMSUB_ACCEPT=90
+    NUMSUB_REJECT=91
+    NUMSUB_NOCONV=92
+    MAXNUM_ITERNS=93
+    call initialize(2)
+    work%step%state1%SWE_TOT=31._wp
+    work%step%state1%SINT_0=2._wp
+    call solve_implicit_trial(work,solver,1._wp,x0,result)
+    if (result%status/=soil_converged.or.result%stats%rhs_calls/=6.or.result%stats%jac_calls/=3.or. &
+        result%stats%max_iterations/=2.or.result%stats%accepted/=1.or.result%stats%rejected/=0.or. &
+        result%state1%WATR_1/=51._wp.or..not.allocated(result%df_dS)) error stop 'trial diagnostics'
+    if (result%flux%PIN0/=0._wp.or.result%df_dS(1)%PIN0/=0._wp) error stop 'rejected trial leaked'
+    if (work%step%state1%WATR_1/=50._wp.or.work%step%flux%EFF_PPT/=9._wp.or. &
+        work%step%dx_dt%WATR_1/=123._wp.or.work%adj%df_dS(1)%QPERC_12/=8._wp) error stop 'premature commit'
+    saved=result
+
+    ! Discard a successful proposal, reuse its result for a failure and
+    ! attempt to commit the failed result. Neither operation changes work.
+    rhs_case=8
+    call solve_implicit_trial(work,solver,.25_wp,x0,result)
+    if (result%status/=soil_failed.or.result%stats%accepted/=0.or.allocated(result%df_dS)) error stop 'stale payload'
+    call commit_soil_result(work,result)
+    if (work%step%state1%WATR_1/=50._wp.or.work%step%flux%EFF_PPT/=9._wp.or. &
+        work%adj%df_dS(1)%QPERC_12/=8._wp) error stop 'failed commit'
+    call commit_soil_result(work,saved)
+    if (work%step%state1%WATR_1/=51._wp.or.work%step%flux%EFF_PPT/=1._wp.or. &
+        work%adj%df_dS(1)%QPERC_12/=77._wp.or.work%step%state1%SWE_TOT/=31._wp.or. &
+        work%step%state1%SINT_0/=2._wp) error stop 'accepted result did not survive subsequent trial'
+
+    rhs_case=11
+    call solve_implicit_trial(work,solver,.25_wp,[51._wp,50._wp],result)
+    if (result%status/=soil_recovered.or.result%stats%nonconverged/=1.or.allocated(result%df_dS).or. &
+        result%dt/=.25_wp.or.result%amount%eff_ppt/=.25_wp.or.result%flux%eff_ppt/=1._wp) error stop 'recovery'
+    call commit_soil_result(work,result)
+    if (work%step%state1%WATR_1/=51.25_wp.or.work%adj%df_dS(1)%QPERC_12/=77._wp) error stop 'recovery commit'
+
+    rhs_case=4
+    call solve_implicit_trial(work,solver,1._wp,[.2_wp,.1_wp],result)
+    if (result%status/=soil_recovered.or..not.result%stats%clamped) error stop 'expected conservative clamp'
+    associate(a=>result%amount)
+      balance=[.2_wp-a%evap_1-a%qperc_12,.1_wp+a%qperc_12-a%qbase_2]
+    end associate
+    if (maxval(abs(balance))>1.e-12_wp.or.work%step%state1%WATR_1/=51.25_wp) error stop 'corrected amounts'
+    if (NUM_FUNCS/=88.or.NUM_JACOBIAN/=89.or.NUMSUB_ACCEPT/=90.or.NUMSUB_REJECT/=91.or. &
+        NUMSUB_NOCONV/=92.or.MAXNUM_ITERNS/=93) error stop 'trial published global diagnostics'
+    if (work%snow%sbands(1)%var%SWE/=31._wp.or.work%step%route%Q_ROUTED/=17._wp.or. &
+        any(work%num%x1/=42._wp).or.work%obs%qsim_eval(1)/=43._wp) error stop 'history changed'
+    deallocate(work%snow%sbands,work%obs%qsim_eval,work%num%x1)
+    print *, 'PASS: isolated soil trials, deferred commit, recovery amounts and diagnostics'
+  end subroutine
 
   subroutine initialize(which)
     integer, intent(in) :: which

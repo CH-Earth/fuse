@@ -31,6 +31,11 @@ contains
     fuseStruct%step%flux%QINTF_1 = 0._wp
     fuseStruct%step%flux%OFLOW_1 = 0._wp
     fuseStruct%step%flux%OFLOW_2 = 0._wp
+    ! Only the rejected overshoot writes these otherwise untouched fields.
+    if (rhs_case==2.and.fuseStruct%step%state1%WATR_1>51._wp) then
+      fuseStruct%step%flux%PIN0=-777._wp
+      fuseStruct%adj%df_dS(1)%PIN0=-888._wp
+    endif
     if (rhs_case == 4) then
       ! The explicit endpoint overdraws both stores. The fallback must
       ! return the corrected state and matching mass-conserving fluxes.

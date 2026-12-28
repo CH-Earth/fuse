@@ -4,7 +4,6 @@ module implicit_solve_module
  use nrtype                              ! variable types, etc.
  use work_types, only: fuse_work         ! fuse work structure
  use multi_flux_types, only: fluxes
- use multistate_types, only: statev
  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
 
  ! modules
@@ -13,37 +12,38 @@ module implicit_solve_module
 
  ! global data
  use model_defn, only: nState            ! number of state variables
- use fuse_globaldata, only: isDebug           ! print flag
-
- use model_numerix, only: NUM_FUNCS      ! number of function calls
- use model_numerix, only: NUM_JACOBIAN   ! number of times Jacobian is calculated
- use model_numerix, only: NUMSUB_ACCEPT, NUMSUB_REJECT, NUMSUB_NOCONV, MAXNUM_ITERNS
+ use soil_integration_module
 
  implicit none
 
  private
- public :: implicit_solve, diff_max_iterations
+ public :: implicit_solve, solve_implicit_trial, diff_max_iterations
  integer(i4b), parameter :: diff_max_iterations = 100 ! existing Newton iteration limit
 
  contains
 
  ! Keep the native solver's evaluation counts local to this adapter.
- subroutine dx_dt(fuseStruct, x_try, g_x, J_g)
+ subroutine dx_dt(base, stats, fuseStruct, x_try, g_x, J_g)
  use soil_evaluate_module, only: evaluate_soil
+ type(fuse_work), intent(in) :: base
+ type(soil_diagnostics), intent(inout) :: stats
  type(fuse_work), intent(inout) :: fuseStruct
  real(wp), intent(in) :: x_try(:)
  real(wp), intent(out) :: g_x(:)
  real(wp), intent(out), optional :: J_g(:,:)
 
+ call reset_soil_trial(base,fuseStruct)
  call evaluate_soil(fuseStruct, x_try, g_x, J_g)
- if (present(J_g)) NUM_JACOBIAN = NUM_JACOBIAN + 1
- NUM_FUNCS = NUM_FUNCS + 1
+ if (present(J_g)) stats%jac_calls = stats%jac_calls + 1
+ stats%rhs_calls = stats%rhs_calls + 1
  end subroutine dx_dt
 
  ! ----- calculate the Jacobian of g(x) -------------------------------------------------
- SUBROUTINE jac_flux(fuseStruct, x_try, g_x, lower, upper, Jac)
+ SUBROUTINE jac_flux(base, stats, fuseStruct, x_try, g_x, lower, upper, Jac)
  IMPLICIT NONE
  ! input-output
+ type(fuse_work), intent(in) :: base
+ type(soil_diagnostics), intent(inout) :: stats
  type(fuse_work) , intent(in) :: fuseStruct            ! fuse work structure
  REAL(WP), DIMENSION(:), INTENT(IN) :: g_x, lower, upper
  REAL(WP), DIMENSION(:), INTENT(IN) :: x_try
@@ -74,7 +74,7 @@ module implicit_solve_module
 
   ! compute function from the perturbed vector
   x(j)  = xsav(j) + h_try
-  call dx_dt(fuseStruct_local, x, g_ph)
+  call dx_dt(base, stats, fuseStruct_local, x, g_ph)
   h_act = x(j) - xsav(j)
 
   ! compute column in the Jacobian
@@ -86,7 +86,7 @@ module implicit_solve_module
 
  end do ! looping through Jacobian columns
 
- NUM_JACOBIAN = NUM_JACOBIAN + 1   ! keep track of the number of iterations
+ stats%jac_calls = stats%jac_calls + 1   ! keep track of the number of iterations
  end SUBROUTINE jac_flux
 
  ! ----- acceptance criterion shared by the initial and updated residual -----
@@ -97,67 +97,90 @@ module implicit_solve_module
  residual_closed=phi < func_tol .and. all(scale >= 1._wp .or. abs(res) <= dry_tol*scale)
  end function residual_closed
 
- ! ----- simple implicit solve for differentiable model  --------------------------
-
+ ! Compatibility entry point for callers with separate state vectors.
  subroutine implicit_solve(fuseStruct, solver, dt, x0, x1, nx, ierr, message, isVerbose)
+ use info_types, only: differentiable_solver_config
+ type(fuse_work), intent(inout) :: fuseStruct
+ type(differentiable_solver_config), intent(in) :: solver
+ real(wp), intent(in) :: dt, x0(:)
+ real(wp), intent(out) :: x1(:)
+ integer(i4b), intent(in) :: nx
+ integer(i4b), intent(out) :: ierr
+ character(*), intent(out) :: message
+ logical(lgt), intent(in), optional :: isVerbose
+ type(soil_result) :: result
+
+ if (size(x1)/=nx.or.size(x0)/=nx) then
+   x1=0._wp
+   result%stats%nonconverged=1
+   result%message='implicit_solve/invalid state dimension'
+ else
+   call solve_implicit_trial(fuseStruct,solver,dt,x0,result)
+   if (result%status==soil_failed) then
+     x1=x0
+     if (nx/=nState.or.nx<=0) x1=0._wp
+   else
+     call commit_soil_result(fuseStruct,result)
+     call STR_2_XTRY(result%state1,x1)
+   endif
+ endif
+ call publish_soil_diagnostics(result%stats)
+ ierr=merge(1,0,result%status==soil_failed)
+ message=result%message
+ end subroutine implicit_solve
+
+ ! Evaluate an interval without changing the caller or publishing counters.
+ subroutine solve_implicit_trial(base,solver,dt,x0,result)
  USE nr, ONLY : lubksb,ludcmp
  USE overshoot_module, only : get_bounds             ! get state bounds
  USE overshoot_module, only : fix_ovshoot            ! constrain trial states only
  USE conserve_clamp_module, only: conserve_clamp     ! conservative nonconvergence recovery
  use info_types, only: differentiable_solver_config
  implicit none
- ! input-output
- type(fuse_work), intent(inout)        :: fuseStruct ! fuse work structure
+ type(fuse_work), intent(in) :: base
  type(differentiable_solver_config), intent(in) :: solver
- real(wp)       , intent(in)           :: dt         ! soil integration interval (days)
- real(wp)       , intent(in)           :: x0(:)      ! state vector at start of step
- real(wp)       , intent(out)          :: x1(:)      ! state vector at end of step
- integer(i4b)   , intent(in)           :: nx         ! number of state variables
- ! error cont   ,ol
- integer(i4b)   , intent(out)          :: ierr       ! error code
- character(*)   , intent(out)          :: message    ! error message
- logical(lgt)   , intent(in), optional :: isVerbose  ! flag for printing (subroutine argument)
- logical(lgt)                          :: isPrint    ! flag for printing (local flag)
+ real(wp), intent(in) :: dt, x0(:)
+ type(soil_result), intent(out) :: result
+ type(fuse_work) :: fuseStruct  ! local soil workspace, reused across Newton trials
+ integer(i4b) :: nx
  ! internal: newton iterations       
- real(wp)                           :: x_old(nx)     ! old trial state vector
- real(wp)                           :: x_try(nx)     ! trial state vector
- real(wp)                           :: g_x(nx)       ! dx/dt=g(x)
- real(wp)                           :: res(nx)       ! residual vector
- real(wp)                           :: Ja(nx,nx)     ! Jacobian matrix (flux)
- real(wp)                           :: Jg(nx,nx)     ! Jacobian matrix (flux)
- real(wp)                           :: Jac(nx,nx)    ! Jacobian matrix (full)
- real(wp)                           :: dx(nx)        ! state update
+ real(wp)                           :: x_old(size(x0))     ! old trial state vector
+ real(wp)                           :: x_try(size(x0))     ! trial state vector
+ real(wp)                           :: g_x(size(x0))       ! dx/dt=g(x)
+ real(wp)                           :: res(size(x0))       ! residual vector
+ real(wp)                           :: Ja(size(x0),size(x0))     ! Jacobian matrix (flux)
+ real(wp)                           :: Jg(size(x0),size(x0))     ! Jacobian matrix (flux)
+ real(wp)                           :: Jac(size(x0),size(x0))    ! Jacobian matrix (full)
+ real(wp)                           :: dx(size(x0))        ! state update
  real(wp)                           :: phi           ! half squared residual norm
  real(wp)                           :: d             ! determinant sign tracker
- integer(i4b)                       :: indx(nx)      ! LU pivot indices (row-swap bookkeeping)
+ integer(i4b)                       :: indx(size(x0))      ! LU pivot indices (row-swap bookkeeping)
  integer(i4b)                       :: i             ! index of state
  integer(i4b)                       :: it            ! index of newton iteration
  integer(i4b), parameter            :: maxit=diff_max_iterations
  logical(lgt)                       :: converged     ! flag for convergence
  real(wp)                           :: dry_tol       ! relative tolerance for dry storage
  character(len=128)                 :: failure_reason
- type(statev)                       :: state0_before, state1_before, tendency_before
- type(fluxes)                       :: flux_before, derivatives_before(nx)
  type(fluxes)                       :: flux_best
- real(wp)                           :: g_best(nx), phi_best
+ real(wp)                           :: g_best(size(x0)), phi_best
  logical(lgt)                       :: have_best, isClamped
  ! internal: backtracking line search w/ overshoot reject 
  real(wp)                           :: xnorm         ! norm used in maximum step
  real(wp)                           :: dxnorm        ! norm used to evaluate step size
  real(wp)                           :: stpmax        ! the maximum step
  real(wp)                           :: dxScale       ! used to scale dx if dxnorm > stpmax
- real(wp)                           :: gpsi(nx)      ! function gradient: func = 0.5*sum(res*res)
+ real(wp)                           :: gpsi(size(x0))      ! function gradient: func = 0.5*sum(res*res)
  real(wp)                           :: slope         ! direction of decrease
  real(wp)                           :: lambda        ! backtrack length multiplier (lambda*dx)
  real(wp)                           :: alamin        ! minimum lambda
  real(wp)                           :: lam_i         ! maximum lambda for the i-th state
  real(wp)                           :: lam_max       ! maximum lambda
- real(wp)                           :: lower(nx)     ! lower bound
- real(wp)                           :: upper(nx)     ! lower bound
- real(wp)                           :: dclamp(nx)    ! derivative in the clamp
- real(wp)                           :: x_trial(nx)   ! state vector for backtrack
- real(wp)                           :: g_trial(nx)   ! dx/dt=g(x) for backtrack
- real(wp)                           :: res_trial(nx) ! residual for backtrack
+ real(wp)                           :: lower(size(x0))     ! lower bound
+ real(wp)                           :: upper(size(x0))     ! lower bound
+ real(wp)                           :: dclamp(size(x0))    ! derivative in the clamp
+ real(wp)                           :: x_trial(size(x0))   ! state vector for backtrack
+ real(wp)                           :: g_trial(size(x0))   ! dx/dt=g(x) for backtrack
+ real(wp)                           :: res_trial(size(x0)) ! residual for backtrack
  real(wp)                           :: phi_new       ! half squared residual norm
  integer(i4b)                       :: ls_it         ! index of line search iteration
  logical(lgt)                       :: ovshoot       ! flag for overshoot
@@ -172,42 +195,28 @@ module implicit_solve_module
  real(wp), parameter                :: epsb = 1.e-10_wp        ! small safety margin
  integer(i4b), parameter            :: ls_max = 5
  ! ----- procedure starts here --------------------------------------------------------------------
- ! Reset the solver diagnostics for this cell and integration interval.
- ierr=0; message='implicit_solve/'
- NUM_FUNCS     = 0  ! residual/RHS evaluations, including line-search trials
- NUM_JACOBIAN  = 0  ! flux Jacobian evaluations
- NUMSUB_ACCEPT = 0  ! full interval advanced, including fallback
- NUMSUB_REJECT = 0  ! no temporal substep retries in the fixed-step solver
- NUMSUB_NOCONV = 0  ! implicit root not obtained (including recovered intervals)
- MAXNUM_ITERNS = 0  ! Newton iterations actually attempted
-
- if (nx /= nState .or. size(x0) /= nx .or. size(x1) /= nx .or. nx <= 0) then
-   x1=0._wp
-   ierr=1; NUMSUB_NOCONV=1
-   message=trim(message)//'invalid state dimension'
+ ! INTENT(OUT) resets the result, including counters and derivative storage.
+ result%message='implicit_solve/'
+ nx=size(x0)
+ if (nx/=nState.or.nx<=0) then
+   result%stats%nonconverged=1
+   result%message=trim(result%message)//'invalid state dimension'
    return
  endif
- x1=x0
- if (allocated(fuseStruct%adj%df_dS)) then
-   if (size(fuseStruct%adj%df_dS) /= nx) then
-     ierr=1; NUMSUB_NOCONV=1
-     message=trim(message)//'invalid state Jacobian workspace'
-     return
-   endif
-   derivatives_before=fuseStruct%adj%df_dS
+ if (.not.allocated(base%adj%df_dS)) then
+   result%stats%nonconverged=1
+   result%message=trim(result%message)//'missing state Jacobian workspace'
+   return
  endif
- ! The driver publishes state, flux, snow and routing only after a successful
- ! return. Also restore the mutable soil trial workspace on failure.
- state0_before=fuseStruct%step%state0
- state1_before=fuseStruct%step%state1
- tendency_before=fuseStruct%step%dx_dt
- flux_before=fuseStruct%step%flux
+ if (size(base%adj%df_dS)/=nx) then
+   result%stats%nonconverged=1
+   result%message=trim(result%message)//'invalid state Jacobian workspace'
+   return
+ endif
+ call begin_soil_trial(base,fuseStruct)
  failure_reason='iteration limit reached'
  have_best=.false.
  phi_best=huge(1._wp)
-
- ! get the flag for printing
- isPrint = .false.; if (present(isVerbose)) isPrint = isVerbose
 
  ! get the bounds for the state variables
  ! NOTE: This can be done outside of the time and iteration loops (keeping here for now)
@@ -251,12 +260,12 @@ module implicit_solve_module
  dry_tol = min(sqrt(2._wp*solver%err_iter_func), solver%err_iter_dx)
 
  ! --- F(x), J(x), and objective phi
- call dx_dt(fuseStruct, x_try, g_x, Jg)  ! compute analytical Jacobian
+ call dx_dt(base, result%stats, fuseStruct, x_try, g_x, Jg)  ! compute analytical Jacobian
  if (.not. all(ieee_is_finite(g_x))) then
    ! A derivative failure may contaminate the primal evaluation. Try the
    ! primal alone before giving up on a conservative fallback.
    failure_reason='nonfinite initial RHS'
-   call dx_dt(fuseStruct, x0, g_x)
+   call dx_dt(base, result%stats, fuseStruct, x0, g_x)
    if (all(ieee_is_finite(g_x))) then
      res = -dt*g_x
      phi = 0.5_wp*dot_product(res,res)
@@ -289,10 +298,10 @@ module implicit_solve_module
    end if
 
    ! A residual check alone is not a Newton iteration.
-   MAXNUM_ITERNS = it
+   result%stats%max_iterations = it
 
    ! --- compute residual Jacobian J(x) from flux Jacobian Jg(x) ----
-   !call jac_flux(fuseStruct, x_try, g_x, lower, upper, Jg)
+   !call jac_flux(base, result%stats, fuseStruct, x_try, g_x, lower, upper, Jg)
    do i=1,nx
      Jac(:,i) = -dt*Jg(:,i) 
      Jac(i,i) = Jac(i,i) + 1.0_wp
@@ -364,7 +373,7 @@ module implicit_solve_module
      endif
 
      ! compute function and function eval -- no need for the Jacobian here
-     call dx_dt(fuseStruct, x_trial, g_trial)
+     call dx_dt(base, result%stats, fuseStruct, x_trial, g_trial)
      if (.not. all(ieee_is_finite(g_trial))) then
        lambda=lambda*shrink
        cycle
@@ -401,7 +410,7 @@ module implicit_solve_module
 
    ! recompute dx_dt because we need the Jacobian
    x_try  = x_trial
-   call dx_dt(fuseStruct, x_try, g_x, Jg)  ! compute analytical Jacobian
+   call dx_dt(base, result%stats, fuseStruct, x_try, g_x, Jg)  ! compute analytical Jacobian
    if (.not. all(ieee_is_finite(g_x))) then
      failure_reason='nonfinite updated RHS'
      go to 900
@@ -435,8 +444,8 @@ module implicit_solve_module
  end do
 
  if (converged) then
-   NUMSUB_ACCEPT=1
-   x1=x_try
+   result%stats%accepted=1
+   call finish_soil_trial(fuseStruct,dt,soil_converged,result)
    return
  endif
 
@@ -444,8 +453,8 @@ module implicit_solve_module
  ! An unclosed residual is not a Newton solution. Nevertheless, advance
  ! the interval with the best finite RHS and its matching fluxes, using
  ! the existing mass-conserving correction. Track this separately.
- NUMSUB_NOCONV=1
- message=trim(message)//trim(failure_reason)
+ result%stats%nonconverged=1
+ result%message=trim(result%message)//trim(failure_reason)
  if (have_best) then
    x_try=x0+dt*g_best
    if (all(ieee_is_finite(x_try))) then
@@ -455,32 +464,21 @@ module implicit_solve_module
      call conserve_clamp(fuseStruct,dt,isClamped)
      call STR_2_XTRY(fuseStruct%step%state1,x_try)
      if (all(ieee_is_finite(x_try))) then
+       ! Recompute derived storage fields after correcting the active stores.
+       call XTRY_2_STR(x_try,fuseStruct%step%state1)
        ! Reconstruct the returned tendency from the conservative endpoint.
        call XTRY_2_STR((x_try-x0)/dt,fuseStruct%step%dx_dt)
-       ! The last trial Jacobian is not a derivative of this fallback map.
-       ! No fallback derivative is promised; restore the incoming workspace.
-       if (allocated(fuseStruct%adj%df_dS)) fuseStruct%adj%df_dS=derivatives_before
-       x1=x_try
-       NUMSUB_ACCEPT=1
-       ierr=0
-       print *, 'WARNING: '//trim(message)//'; conservative fallback. Clamp = ',isClamped, &
-                ' iterations = ',MAXNUM_ITERNS,' best residual merit = ',phi_best
+       result%stats%accepted=1
+       result%stats%clamped=isClamped
+       result%stats%best_merit=phi_best
+       call finish_soil_trial(fuseStruct,dt,soil_recovered,result)
        return
      endif
    endif
  endif
 
- ! Invalid input or no usable finite RHS: do not invent water or fluxes.
- ! Only these unrecoverable cases return an error to the caller.
- ierr=1
- NUMSUB_ACCEPT=0
- message=trim(message)//'; no usable conservative fallback'
- x1=x0
- fuseStruct%step%state0=state0_before
- fuseStruct%step%state1=state1_before
- fuseStruct%step%dx_dt=tendency_before
- fuseStruct%step%flux=flux_before
- if (allocated(fuseStruct%adj%df_dS)) fuseStruct%adj%df_dS=derivatives_before
+ ! No physical payload is committed on failure.
+ result%message=trim(result%message)//'; no usable conservative fallback'
 
  contains
 
@@ -503,6 +501,6 @@ module implicit_solve_module
  endif
  end subroutine remember_trial
 
- end subroutine implicit_solve
+ end subroutine solve_implicit_trial
 
 end module implicit_solve_module

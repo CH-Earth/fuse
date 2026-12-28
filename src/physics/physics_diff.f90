@@ -16,7 +16,10 @@ contains
                           sub_idx, iSpat1, iSpat2,  &
                           ierr, message)
 
-  use implicit_solve_module,   only: implicit_solve
+  use implicit_solve_module, only: solve_implicit_trial
+  use soil_integration_module, only: soil_result, soil_failed, soil_recovered, &
+                                     commit_soil_result, publish_soil_diagnostics
+  use str_2_xtry_module, only: STR_2_XTRY
   use update_swe_diff_module,  only: update_swe_diff
 
   ! model options
@@ -34,7 +37,7 @@ contains
   character(len=*)      , intent(out)   :: message
 
   ! locals
-  character(len=1024)       :: cmessage
+  type(soil_result) :: result
 
   ierr = 0
   message = "physics_diff/"
@@ -77,8 +80,24 @@ contains
   ! soil physics
   ! -------------------------
   
-  call implicit_solve(work, solver, dt_full, work%num%x0, work%num%x1, nState, ierr, cmessage)
-  if (ierr /= 0) then; message=trim(message)//trim(cmessage); return; end if
+  if (size(work%num%x1)/=NSTATE) then
+    result%stats%nonconverged=1
+    result%message='implicit_solve/invalid state dimension'
+  else
+    call solve_implicit_trial(work,solver,dt_full,work%num%x0,result)
+  endif
+  call publish_soil_diagnostics(result%stats)
+  if (result%status==soil_failed) then
+    ierr=1
+    message=trim(message)//trim(result%message)
+    return
+  endif
+  if (result%status==soil_recovered) then
+    print *, 'WARNING: '//trim(result%message)//'; conservative fallback. Clamp = ',result%stats%clamped, &
+             ' iterations = ',result%stats%max_iterations,' best residual merit = ',result%stats%best_merit
+  endif
+  call commit_soil_result(work,result)
+  call STR_2_XTRY(result%state1,work%num%x1)
 
   end subroutine physics_diff
 

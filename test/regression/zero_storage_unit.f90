@@ -15,7 +15,8 @@ program zero_storage_unit
   use str_2_xtry_module, only: STR_2_XTRY
   use mod_derivs_diff_module, only: MOD_DERIVS_DIFF
   use soil_evaluate_module, only: evaluate_soil
-  use implicit_solve_module, only: implicit_solve
+  use implicit_solve_module, only: implicit_solve, solve_implicit_trial
+  use soil_integration_module, only: soil_result, soil_converged
   use overshoot_module, only: get_bounds
   use conserve_clamp_module, only: conserve_clamp
   implicit none
@@ -322,14 +323,27 @@ contains
   subroutine advance(before,rain,demand,after,residual)
     real(wp), intent(in) :: before(2),rain,demand
     real(wp), intent(out) :: after(2),residual(2)
+    type(soil_result) :: proposal
+    real(wp) :: delta(2), endpoint(2)
     work%step%flux=zero_flux
     work%step%flux%EFF_PPT=rain
     work%step%force%PET=demand
     work%adj%df_dS=zero_flux
+    ! Discard a full production proposal, then solve again via the adapter.
+    call solve_implicit_trial(work,solver,interval,before,proposal)
+    call require(proposal%status==soil_converged,'production proposal converged')
+    call STR_2_XTRY(proposal%state1,endpoint)
+    associate(a=>proposal%amount)
+      delta(1)=a%eff_ppt-a%qsurf-a%evap_1-a%qperc_12-a%qintf_1-a%oflow_1
+      delta(2)=a%qperc_12-a%qbase_2-a%evap_2-a%oflow_2
+    end associate
     call implicit_solve(work,solver,interval,before,after,NSTATE,ierr,message)
+    call require(all(endpoint==after),'discard and retry changed endpoint')
     call require(ierr==0.and.NUMSUB_NOCONV==0.and.NUMSUB_ACCEPT==1,'converged implicit solve')
     call require(all(ieee_is_finite(after)).and.all(after>=0._wp),'finite feasible storage')
     call ledger(before,after,residual)
+    call require(maxval(abs((after-before-delta)-residual))<=32._wp*epsilon(1._wp)* &
+                 max(1._wp,maxval(abs(before)),rain*interval),'integrated amounts disagree with flux rates')
     step_count=step_count+1
   end subroutine
 
