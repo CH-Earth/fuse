@@ -28,14 +28,13 @@ The pilot runs sets 1–5 for CAN_05BB001 and USA_02069700 (10 pairs, 20 model
 executions, plus any necessary date-convention probes). The full run runs
 1,000 sets in each basin (2,000 pairs, 4,000 model executions). Completed
 pairs are not rerun. Change the experiment name if inputs, model executables
-or settings change. The default is four concurrent pairs on macOS/Linux.
+or settings change. The default is ten concurrent pairs on macOS/Linux.
 No shell environment variables are required.
 
-For all 112 basins, change the experiment name and replace the two-case
-`case_names` assignment in `manifest.R` with the commented line reading
-`century_basins.txt`. The list comes from SUMMA's Century multi-case
-manifest. This is the same manifest/template pattern as SUMMA, with an
-R dispatcher for the paired FUSE command-line interfaces.
+For the separate 112-basin, three-way Century experiment, use
+`manifest_century.R` as described below. The basin list comes from
+SUMMA's Century multi-case manifest. The default `manifest.R` remains
+the original two-basin experiment.
 
 ## Parameter experiment
 
@@ -202,14 +201,19 @@ tolerance is specific to the daily routing oracle, not a general
 water-balance threshold. Native numerical summaries come from parameter
 NetCDF fields mean_nfuncs, mean_njacob, mean_accept, mean_reject,
 mean_noconv and maxnum_iter, not broadcast time-series counters.
-For differentiable lumped runs, mean_accept is one (including intervals
-advanced by fallback), mean_reject is zero (no temporal retries), and
-mean_noconv is the fraction of intervals using the existing non-convergence
-fallback. A positive mean_njacob counts actual analytic Jacobian evaluations;
-maxnum_iter is the number of Newton iterations attempted in the hardest
-interval. An accepted interval is not evidence of Newton convergence.
-Archives produced before the differentiable diagnostic correction retain
-their original counters and must be rerun to obtain valid statistics.
+For differentiable lumped runs, mean_accept is one (including
+intervals advanced by conservative fallback), mean_reject is zero
+(no temporal retries), and mean_noconv is the fraction of intervals
+using fallback rather than a converged implicit root. WB3b.3a requires
+residual closure to declare convergence, but does not abort a valid
+simulation merely because Newton failed. Warnings identify fallback
+intervals and their causes; a positive mean_noconv warrants inspection,
+not automatic rejection of a complete hydrological trajectory.
+A positive mean_njacob counts actual analytic Jacobian evaluations;
+maxnum_iter is the maximum number of Newton iterations attempted in
+any interval. Archives produced before the differentiable diagnostic
+correction retain their original counters and must be rerun to obtain
+valid statistics.
 
 ### Tests and read-only archive audit
 
@@ -356,3 +360,104 @@ historical-to-modern baseline, and differentiable vs modern original
 to isolate the effect of the differentiable pathway. The comparisons
 are descriptive, not a hard tolerance test of streamflow, rankings or
 conservation; inspect their magnitudes before selecting smoothing widths.
+
+
+## WB3b.3a: Century-wide pre-SUNDIALS experiment
+
+The standalone `manifest_century.R` uses the same common model
+structure and three implementations as the two-basin comparison.
+The existing `manifest.R` and its detailed reporting are unchanged.
+Select the separate manifest explicitly on both runner and analyzer:
+
+```sh
+Rscript test/stress/run.R --manifest test/stress/manifest_century.R --three-way --pilot
+Rscript test/stress/analyze.R --manifest test/stress/manifest_century.R --three-way
+# Resume the same experiment (do not edit the manifest between runs):
+Rscript test/stress/run.R --manifest test/stress/manifest_century.R --three-way
+Rscript test/stress/analyze.R --manifest test/stress/manifest_century.R --three-way
+```
+
+The `--manifest PATH` argument accepts an absolute path, a path
+relative to the caller's working directory, or a basename beside
+the stress scripts. With no argument the runner and analyzer still
+use `test/stress/manifest.R`. The runner archives the selected
+manifest as `manifest.R`, the actual basin list as `basins.txt` and
+its effective settings, ensemble, dates and input/code checksums
+in the experiment directory. Old experiment directories remain
+analyzable with their corresponding manifest settings. The existing
+runner signature rejects resuming an experiment created before
+the runner changed; use a new experiment name for a new run.
+
+### Scale and settings
+
+* 112 Century basins, 100 common parameter vectors (seed 20261226),
+  33,600 simulations in 11,200 triplets, plus date-convention probes.
+  The first five vectors per basin form the pilot (560 triplets).
+* 1987 initialization year; 1988-1989 evaluation (1,096 daily
+  simulation records and 731 evaluation records). All numerical
+  diagnostics cover the full period; metrics use the evaluation
+  window. The preflight checks forcing coverage and sufficient
+  observations for each basin. Missing runoff observations encoded as
+  IEEE NaN or a NetCDF fill value are normalized to R NA when read.
+  Finite runoff values and the missing-day mask must still match exactly
+  in both staged inputs and all model outputs. The prepared source
+  files are unchanged. If dates need to change, choose a new
+  experiment name rather than mixing results.
+* `threeway_112x100_wb3b3a` is distinct from the two-basin results.
+* The Century manifest retains the default-vector trajectory for
+  each basin, as well as raw outputs for failed/routing-failed
+  triplets and complete triplets with differentiable fallback.
+  The ordinary two-basin manifest still retains at least five
+  trajectories per basin. No individual trajectory PDFs are
+  generated automatically for Century.
+* Every triplet publishes its own durable `result.rds`. To reduce
+  the large summary-rewrite overhead, Century updates the aggregate
+  run CSVs every ten batches of 32 triplets (and at final completion
+  or a detected fatal failure). Restarting the same manifest rebuilds
+  CSVs from saved results. During execution CSVs can lag the individual
+  result files. Set `summary_every_batches=1L` for per-batch CSVs.
+* As with the two-basin test, keep the same executable, inputs, dates
+  and parameter bounds when extending the pilot. New binary versions
+  (including SUNDIALS) need distinct experiment names.
+
+### Century aggregate reports
+
+The runner still writes the detailed machine-readable `runs.csv`,
+`triplet.csv`, `routing.csv`, `variables.csv`, `comparisons.csv` and
+`water_balance.csv` for reproducibility. The Century analyzer uses the
+archived plan (not the current manifest's parameter count) and writes:
+
+| File | Content |
+|---|---|
+| `century_global_summary.csv` | Three implementation rows: planned, attempted, successful, failed and unattempted runs; verified triplets, routing, solver effort, bounds and soil residuals |
+| `century_basin_summary.csv` | One row per planned basin and implementation with the same statistics, including basins not yet attempted |
+| `century_comparison_summary.csv` | Pooled three-way runoff/KGE agreement, worst basin/parameter, and median basin ranking statistics |
+| `century_basin_comparisons.csv` | Per-basin KGE ranking/overlap and runoff differences, without individual plots |
+| `century_water_balance_summary.csv`, `century_basin_water_balance.csv` | Pooled and basin-resolved component balances, using common physical windows |
+| `century_variable_summary.csv`, `century_basin_variables.csv` | Pooled and basin-resolved matched state/flux RMSE, signed differences and worst cases |
+| `century_worst_cases.csv` | Ranked basin and parameter IDs for fallback, maximum iterations, balance/admissibility and differentiable-versus-original runoff differences |
+| `century_failed_runs.csv` | Failed run statuses, messages and recorded directories |
+| `century_overview.pdf` | Three aggregate pages: execution/solver, water balance/admissibility, hydrological agreement |
+
+No per-basin or per-parameter-set PDFs are created by Century analysis.
+The pooled quantiles are over successful member runs; the overview
+boxes display basin-level summaries. Run-level soil residual diagnostics
+use the available native interval window, while the cross-implementation
+component balance tables use the common physical window.
+
+For differentiable lumped runs, the reported `fallback_intervals`
+recover integer counts from the native `mean_noconv` fractions and the
+archived number of simulation days (rounding to remove exported float
+roundoff). `fallback_simulated_intervals` is the denominator over
+successful runs with valid native fallback statistics; `fallback_fraction`
+is their pooled fraction. Legacy/original native nonconvergence measures
+are shown separately rather than interpreted as differentiable fallback
+counts. Failed/unattempted runs are not counted as zero-nonconvergence
+successes. The pilot naturally has many unattempted runs relative to
+the planned full ensemble. A missing/undefined KGE or missing optional
+comparison files do not exclude reported execution statuses.
+
+```sh
+Rscript test/stress/test_diagnostics.R
+Rscript test/stress/test_three_way.R
+```

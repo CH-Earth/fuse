@@ -6,6 +6,8 @@ source(file.path(script_dir,"stress_helpers.R"))
 source(file.path(script_dir,"diagnostics.R"))
 source(file.path(script_dir,"three_way_helpers.R"))
 source(file.path(script_dir,"three_way_plots.R"))
+source(file.path(script_dir,"manifest_helpers.R"))
+source(file.path(script_dir,"century_summary.R"))
 # Any graphics warning is a test failure.
 options(warn=2)
 near <- function(a,b,tol=1e-10) stopifnot(length(a)==length(b),all(abs(a-b)<=tol))
@@ -43,6 +45,68 @@ for(k in three_members) {
   }
 }
 cat("PASS: common parameter ensemble and structure; distinct physics controls\n")
+
+# Reproduce a mixed NaN / NetCDF fill-value observation record. Stage both
+# layouts, verify the exact observation mask and finite values, then exercise
+# reuse of the staged legacy file and rejection of genuine discrepancies.
+obs_folder <- make_dir(file.path(folder,"observations"))
+obs_time <- daily_axis("2000-01-01","2000-01-05")
+obs_expected <- c(.25,NA_real_,NA_real_,.5,0)
+obs_files <- setNames(file.path(obs_folder,c("modern.nc","legacy.nc","bands.nc")),
+                      c("modern","legacy","bands"))
+write_obs_fixture <- function(file,legacy) {
+  td <- ncdf4::ncdim_def("time","days since 1950-01-01",obs_time)
+  bd <- ncdf4::ncdim_def("bounds","",1:2,create_dimvar=FALSE)
+  nd <- ncdf4::ncdim_def("nobs","1",1)
+  spatial <- if(legacy) list(ncdf4::ncdim_def("longitude","degrees_east",0),
+                             ncdf4::ncdim_def("latitude","degrees_north",0)) else
+    list(ncdf4::ncdim_def("hru","1",1))
+  met <- lapply(c("prcp","temp","pet_oudin"),function(k)
+    ncdf4::ncvar_def(k,"",c(spatial,list(td)),missval=-9999,prec="float"))
+  nc <- ncdf4::nc_create(file,c(met,list(
+    ncdf4::ncvar_def("time_bnds","days since 1950-01-01",list(bd,td),prec="double"),
+    ncdf4::ncvar_def("runoff_obs","mm/day",list(nd,td),missval=-9999,prec="float"))))
+  on.exit(ncdf4::nc_close(nc))
+  for(k in c("prcp","temp","pet_oudin")) ncdf4::ncvar_put(nc,k,rep(1,5))
+  ncdf4::ncvar_put(nc,"time_bnds",rbind(obs_time-.5,obs_time+.5))
+  ncdf4::ncvar_put(nc,"runoff_obs",c(.25,NaN,-9999,.5,0))
+}
+write_obs_fixture(obs_files["modern"],FALSE)
+write_obs_fixture(obs_files["legacy"],TRUE)
+band_dim <- ncdf4::ncdim_def("band","1",1)
+nc <- ncdf4::nc_create(obs_files["bands"],list(
+  ncdf4::ncvar_def("area_frac","1",list(band_dim),prec="double"),
+  ncdf4::ncvar_def("mean_elev","m",list(band_dim),prec="double")))
+ncdf4::ncvar_put(nc,"area_frac",1)
+ncdf4::ncvar_put(nc,"mean_elev",100)
+ncdf4::nc_close(nc)
+source_hash <- tools::md5sum(obs_files)
+stage_folder <- file.path(obs_folder,"staged")
+staged_obs <- stage_inputs(obs_files,stage_folder,obs_time)
+stopifnot(identical(staged_obs$forcing$q_obs,obs_expected),
+          identical(tools::md5sum(obs_files),source_hash),
+          identical(stage_inputs(obs_files,stage_folder,obs_time)$forcing$q_obs,obs_expected))
+legacy_grid <- file.path(stage_folder,basename(obs_files["legacy"]))
+nc <- ncdf4::nc_open(legacy_grid,write=TRUE)
+stopifnot(sum(is.nan(nc_read(nc,"runoff_obs")))==1,
+          sum(is.nan(nc_read(nc,"grid_q")))==0,
+          identical(nc_read_observations(nc,"grid_q"),obs_expected))
+ncdf4::ncvar_put(nc,"grid_q",c(.25,-9999,-9999,.75,0))
+ncdf4::nc_close(nc)
+expect_error(stage_inputs(obs_files,stage_folder,obs_time))
+nc <- ncdf4::nc_open(legacy_grid,write=TRUE)
+ncdf4::ncvar_put(nc,"grid_q",c(.25,0,-9999,.5,0))
+ncdf4::nc_close(nc)
+expect_error(stage_inputs(obs_files,stage_folder,obs_time))
+nc <- ncdf4::nc_open(legacy_grid,write=TRUE)
+nc <- ncdf4::ncvar_add(nc,ncdf4::ncvar_def("invalid_obs","mm/day",
+                            list(nc$dim$time),missval=-9999,prec="double"))
+ncdf4::ncvar_put(nc,"invalid_obs",c(.25,-9999,-9999,Inf,0))
+expect_error(nc_read_observations(nc,"invalid_obs"))
+ncdf4::nc_close(nc)
+# The generic equality comparison is not relaxed for any other variable.
+expect_error(identical_values(c(1,NaN),c(1,NA_real_),"not observations"))
+cat("PASS: observation NaN/fill equivalence; exact valid values and missing mask; source files unchanged\n")
 
 # Manufacture fluxes before states. Predictor differs only in storage offset
 # and drainage: states are deliberately not row-aligned in the legacy member.
@@ -115,5 +179,78 @@ discarded <- make_dir(file.path(folder,"discarded"))
 invisible(finish_three_way(discarded,members,"TEST",6L,config))
 stopifnot(!file.exists(file.path(discarded,"daily.rds")),file.exists(file.path(discarded,"parameters.rds")),
           all(!file.exists(file.path(folder,three_members,"runs_idx.nc"))))
+# Distinct manifests: explicit path, script-relative basename, default,
+# invalid CLI, exact planned dimensions, and unchanged ensemble prefix.
+stopifnot(basename(parse_stress_cli(c("--pilot"),script_dir,"--pilot")$manifest)=="manifest.R",
+          basename(parse_stress_cli(c("--manifest","manifest_century.R","--three-way"),
+                                    script_dir,"--three-way")$manifest)=="manifest_century.R")
+cm <- parse_stress_cli(c("--manifest",file.path(script_dir,"manifest_century.R"),"--pilot","--three-way"),
+                      script_dir,c("--pilot","--three-way"))
+stopifnot(identical(cm$flags,c("--pilot","--three-way")))
+expect_error(parse_stress_cli(c("--manifest"),script_dir,"--pilot"))
+expect_error(parse_stress_cli(c("--manifest","manifest_century.R","--manifest","manifest.R"),
+                              script_dir,"--pilot"))
+expect_error(parse_stress_cli(c("--manifest","--three-way"),script_dir,"--three-way"))
+expect_error(parse_stress_cli("--unknown",script_dir,"--pilot"))
+expect_error(validate_stress_report_mode("century",FALSE))
+# Manifests are user-editable: test default options and deterministic
+# ensemble prefix without imposing local path/date/basin settings.
+env1 <- new.env()
+stress_manifest_defaults(env1)
+stopifnot(env1$report_mode=="detailed",env1$summary_every_batches==1L,
+          identical(env1$retain_fallback_trajectories,FALSE),
+          identical(head(make_ensemble(1000L,20261226L,bounds),100L),
+                    make_ensemble(100L,20261226L,bounds)))
+cat("PASS: manifest selection, backwards-compatible options and common ensemble prefix\n")
+
+# Fallback runs beyond the anchor are retained only if enabled.
+recovery <- members
+recovery$differentiable$solver["mean_noconv"] <- .4
+wide <- config; wide$keep_trajectories <- 1L; wide$retain_fallback_trajectories <- TRUE
+held <- make_dir(file.path(folder,"fallback"))
+fallback_report <- finish_three_way(held,recovery,"TEST",2L,wide)
+stopifnot(file.exists(file.path(held,"daily.rds")),
+          fallback_report$runs$mean_noconv[fallback_report$runs$implementation=="differentiable"]==.4)
+cat("PASS: Century retains differentiable fallback trajectories\n")
+
+# Synthetic two basins plus one planned but not attempted. Include one
+# verified triplet, a fallback triplet and a failed member; count fallback
+# days against all five simulation records rather than evaluation records.
+failed_other <- summarize_three_way(broken,"OTHER",1L,config)
+century <- make_dir(file.path(folder,"century"))
+archived <- list(implementations=three_members,case_names=c("TEST","OTHER","UNATTEMPTED"),
+                 ensemble=ens,dates=c("2000-01-01","2000-01-05","2000-01-03","2000-01-05"))
+saveRDS(archived,file.path(century,"experiment.rds"))
+reports <- list(report,fallback_report,failed_other)
+for(name in c("triplet","runs","comparisons","variables","routing","water_balance")) {
+  x <- do.call(rbind,lapply(reports,function(a) a[[name]]))
+  write.csv(x,file.path(century,paste0(name,".csv")),row.names=FALSE)
+}
+wide_report <- analyze_century(century)
+g <- subset(wide_report$global_summary,implementation=="differentiable")
+b <- subset(wide_report$basin_summary,implementation=="differentiable" & basin=="TEST")
+stopifnot(g$planned_runs==24L,g$attempted_runs==3L,g$successful_runs==2L,g$failed_runs==1L,
+          g$unattempted_runs==21L,g$verified_triplets==2L,g$routing_passed==2L,
+          g$fallback_intervals==2L,g$fallback_simulated_intervals==10L,g$fallback_fraction==.2,
+          b$fallback_intervals==2L,b$runs_with_noconv==1L,
+          nrow(wide_report$basin_summary)==9L,nrow(wide_report$comparison_summary)==3L,
+          nrow(wide_report$failed_runs)==1L,nrow(wide_report$variable_summary)>0L,
+          subset(wide_report$basin_summary,basin=="UNATTEMPTED")$attempted_runs==0L,
+          file.info(file.path(century,"century_overview.pdf"))$size>1000,
+          !dir.exists(file.path(century,"trajectories")),
+          !file.exists(file.path(century,"diagnostics.pdf")))
+stopifnot(all(is.na(subset(wide_report$global_summary,implementation!="differentiable")$fallback_intervals)),
+          nrow(subset(wide_report$worst_cases,metric=="fallback_fraction"))==1L)
+cat("PASS: Century pooled and basin summaries, failed/unattempted members, exact fallback counts, one overview PDF\n")
+# Before any complete triplet, status/solver tables and the overview
+# remain useful; optional comparison files may not exist.
+incomplete <- make_dir(file.path(folder,"incomplete"))
+saveRDS(archived,file.path(incomplete,"experiment.rds"))
+for(name in c("triplet","runs","routing","water_balance"))
+  write.csv(failed_other[[name]],file.path(incomplete,paste0(name,".csv")),row.names=FALSE)
+early <- analyze_century(incomplete)
+stopifnot(nrow(early$comparison_summary)==0L,all(early$global_summary$verified_triplets==0L),
+          nrow(early$failed_runs)==1L,file.info(file.path(incomplete,"century_overview.pdf"))$size>1000)
+cat("PASS: Century reporting before any verified triplet\n")
 unlink(folder,recursive=TRUE)
 cat("PASS: trajectory/ensemble PDFs and durable triplet summaries\n")

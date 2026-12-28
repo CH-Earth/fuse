@@ -6,21 +6,35 @@
 
 script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])
 script_dir <- dirname(normalizePath(script))
-source(file.path(script_dir, "manifest.R"))
-source(file.path(script_dir, "stress_helpers.R"))
-source(file.path(script_dir, "diagnostics.R"))
-
+source(file.path(script_dir, "manifest_helpers.R"))
 args <- commandArgs(trailingOnly = TRUE)
 if ("--help" %in% args) {
-  cat("Edit manifest.R, then run Rscript test/stress/run.R [--pilot] [--three-way]\n")
+  cat("Rscript test/stress/run.R [--manifest PATH] [--pilot] [--three-way]\n",
+      "Default manifest: test/stress/manifest.R\n",sep="")
   quit(status = 0)
 }
-require_that(all(args %in% c("--pilot","--three-way")), "Unknown argument. Use --pilot or --three-way.")
+cli <- parse_stress_cli(args,script_dir,c("--pilot","--three-way"))
+args <- cli$flags
+source(cli$manifest)
+stress_manifest_defaults()
+source(file.path(script_dir, "stress_helpers.R"))
+source(file.path(script_dir, "diagnostics.R"))
 three_way <- "--three-way" %in% args
+validate_stress_report_mode(report_mode,three_way)
+require_that(is.numeric(summary_every_batches) && length(summary_every_batches)==1L &&
+               is.finite(summary_every_batches) && summary_every_batches>=1 &&
+               summary_every_batches==floor(summary_every_batches), "Invalid summary_every_batches")
+require_that(is.logical(retain_fallback_trajectories) && length(retain_fallback_trajectories)==1L &&
+               !is.na(retain_fallback_trajectories), "Invalid retain_fallback_trajectories")
 if (three_way) {
   source(file.path(script_dir,"three_way_helpers.R"))
   experiment <- three_way_experiment
-  keep_trajectories <- max(5L,three_way_keep_trajectories)
+  require_that(is.numeric(three_way_keep_trajectories) && length(three_way_keep_trajectories)==1L &&
+                 is.finite(three_way_keep_trajectories) && three_way_keep_trajectories>=0 &&
+                 three_way_keep_trajectories==floor(three_way_keep_trajectories),
+               "Invalid three_way_keep_trajectories")
+  keep_trajectories <- if(report_mode=="century") three_way_keep_trajectories else
+    max(5L,three_way_keep_trajectories)
   # These field lists are scoped to this R process, not the paired manifest.
   active_parameters <- three_parameters
   state_fields <- three_states
@@ -68,7 +82,8 @@ parameter_file <- file.path(run_dir, "parameter_sets.nc")
 config <- list(template_root = template_root, modern_exe = modern_exe, legacy_exe = legacy_exe,
                parameter_file = parameter_file, start_date = start_date, last_date = last_date,
                eval_start = eval_start, eval_last = eval_last, eval_time = eval_time,
-               keep_trajectories = keep_trajectories, timeout_seconds = timeout_seconds)
+               keep_trajectories = keep_trajectories, timeout_seconds = timeout_seconds,
+               retain_fallback_trajectories = retain_fallback_trajectories)
 if(three_way) {
   config$decisions <- three_decisions
   config$inactive_legacy <- three_inactive
@@ -84,9 +99,10 @@ git_info <- function(dir) {
 }
 signature <- list(case_names = case_names, seed = seed, ensemble = ensemble, dates = c(start_date, last_date,
                   eval_start, eval_last), keep_trajectories = keep_trajectories,
+                  report_mode = report_mode, retain_fallback_trajectories = retain_fallback_trajectories,
                   revisions = list(modern = git_info(fuse_dir), legacy = git_info(legacy_dir)),
                   hashes = tools::md5sum(c(modern_exe, legacy_exe, templates, all_inputs,
-                                           file.path(script_dir, c("run.R", "stress_helpers.R", "diagnostics.R")))))
+                                           file.path(script_dir, c("run.R", "manifest_helpers.R", "stress_helpers.R", "diagnostics.R")))))
 if(three_way) {
   signature$implementations <- implementations
   signature$decisions <- config$decisions
@@ -95,7 +111,7 @@ if(three_way) {
 signature_file <- file.path(run_dir, "experiment.rds")
 if (file.exists(signature_file)) {
   require_that(identical(readRDS(signature_file), signature),
-               "Experiment changed. Use a new experiment name in manifest.R.")
+               "Experiment changed. Use a new experiment name in the selected manifest.")
 } else {
   require_that(length(list.files(run_dir)) == 0, "Output directory already contains an unfinished experiment setup")
   # Write sufficient digits to reconstruct the exact binary parameter values.
@@ -105,16 +121,17 @@ if (file.exists(signature_file)) {
               row.names = FALSE, quote = FALSE)
   write.csv(modern_bounds, file.path(run_dir, "parameter_bounds.csv"), row.names = FALSE)
   write_parameter_file(ensemble, parameter_file)
-  require_that(file.copy(file.path(script_dir, "manifest.R"), file.path(run_dir, "manifest.R")),
-               "Cannot archive manifest")
-  writeLines(c(capture.output(sessionInfo()), "", capture.output(str(signature$revisions)),
+  require_that(file.copy(cli$manifest, file.path(run_dir, "manifest.R")),
+               "Cannot archive selected manifest")
+  writeLines(case_names,file.path(run_dir,"basins.txt"))
+  writeLines(c(paste("Source manifest:",cli$manifest),capture.output(sessionInfo()), "", capture.output(str(signature$revisions)),
                "", capture.output(print(signature$hashes))),
              file.path(run_dir, "provenance.txt"))
   saveRDS(signature, signature_file)
 }
 verify_parameter_file(ensemble, parameter_file)
 
-cat("Experiment:", run_dir, "\n",
+cat("Manifest:",cli$manifest,"\nExperiment:", run_dir, "\n",
     length(case_names), "basins;", n_parameter_sets, "parameter sets;",
     length(implementations) * length(case_names) * n_parameter_sets, "simulations\n",
     length(time), "daily simulation records;", length(eval_time), "evaluation records\n",
@@ -226,7 +243,8 @@ execute_pair <- function(i) {
 # writes CSV summaries. A completed pair is published before its worker exits.
 if (nrow(jobs)) {
   batches <- split(seq_len(nrow(jobs)), ceiling(seq_len(nrow(jobs)) / 32))
-  for (batch in batches) {
+  for (b in seq_along(batches)) {
+    batch <- batches[[b]]
     results <- if (n_workers > 1L && .Platform$OS.type != "windows")
       parallel::mclapply(batch, execute_pair, mc.cores = min(n_workers, length(batch)),
                         mc.preschedule = FALSE) else lapply(batch, execute_pair)
@@ -246,7 +264,8 @@ if (nrow(jobs)) {
           "routing", if(route_ok(r)) "PASS" else "FAIL/INCOMPLETE", "\n")
       fatal <- fatal || fatal_contract(r)
     }
-    save_reports()
+    # Every result.rds is durable even if CSV publication is less frequent.
+    if (fatal || b %% summary_every_batches==0L || b==length(batches)) save_reports()
     if (fatal) stop("Worker or input/parameter/time contract failure. Inspect runs.csv and logs.")
   }
 }

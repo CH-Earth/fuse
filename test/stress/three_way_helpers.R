@@ -148,7 +148,12 @@ finish_three_way <- function(folder, members, basin, id, config) {
   report <- summarize_three_way(members,basin,id,config)
   success <- report$triplet$status=="TRIPLET"
   routing_ok <- !is.null(report$routing) && nrow(report$routing)==3L && all(report$routing$status=="PASS")
-  keep <- !success || !routing_ok || id<=config$keep_trajectories ||
+  # For wide experiments retain the anchor and any differentiable
+  # fallback member, even when its execution/routing contracts pass.
+  fallback <- isTRUE(config$retain_fallback_trajectories) &&
+    any(report$runs$implementation=="differentiable" & report$runs$status=="OK" &
+        is.finite(report$runs$mean_noconv) & report$runs$mean_noconv>0)
+  keep <- !success || !routing_ok || fallback || id<=config$keep_trajectories ||
           file.exists(file.path(folder,"daily.rds"))
   if(success) {
     if(keep) {

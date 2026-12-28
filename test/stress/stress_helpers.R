@@ -21,6 +21,15 @@ one_file <- function(folder, pattern) {
 
 read_lines <- function(p) readLines(p, warn = FALSE)
 nc_read <- function(nc, v) as.numeric(ncdf4::ncvar_get(nc, v))
+# Only observation data may contain missing values. NetCDF fill values are
+# decoded as NA by ncdf4, while IEEE NaNs may be returned as NaN. Normalize
+# both before exact comparison; do not round or replace any valid runoff.
+nc_read_observations <- function(nc, v) {
+  q <- nc_read(nc, v)
+  require_that(all(is.na(q) | is.finite(q)), paste("Invalid observations:", v))
+  q[is.na(q)] <- NA_real_
+  q
+}
 is_nc_var <- function(nc, v) v %in% c(names(nc$var), names(nc$dim))
 identical_values <- function(x, y, label) {
   require_that(identical(as.numeric(x), as.numeric(y)), paste("Mismatch:", label))
@@ -159,7 +168,7 @@ read_forcing <- function(file) {
                  all(time %% 1 == 0.5), "Invalid daily forcing time")
   verify_bounds(nc, time)
   list(time = time, ppt = nc_read(nc, "prcp"), temp = nc_read(nc, "temp"),
-       pet = nc_read(nc, "pet_oudin"), q_obs = nc_read(nc, "runoff_obs"))
+       pet = nc_read(nc, "pet_oudin"), q_obs = nc_read_observations(nc, "runoff_obs"))
 }
 
 stage_inputs <- function(files, folder, target_time) {
@@ -193,7 +202,7 @@ stage_inputs <- function(files, folder, target_time) {
     }
   }, finally = ncdf4::nc_close(nc))
   nc <- ncdf4::nc_open(staged["legacy"])
-  tryCatch(identical_values(nc_read(nc, "grid_q"), legacy$q_obs, "legacy grid observations"),
+  tryCatch(identical_values(nc_read_observations(nc, "grid_q"), legacy$q_obs, "legacy grid observations"),
            finally = ncdf4::nc_close(nc))
   nc <- ncdf4::nc_open(staged["bands"])
   bands <- tryCatch(list(weights=nc_read(nc,"area_frac"),elevation=nc_read(nc,"mean_elev")),
@@ -339,7 +348,7 @@ read_output <- function(file, implementation, expected, weights, elevation,
       next
     }
     require_that(is_nc_var(nc, var), paste("Missing output", name))
-    result[[name]] <- nc_read(nc, var)
+    result[[name]] <- if (name == "q_obs") nc_read_observations(nc, var) else nc_read(nc, var)
     if(implementation=="legacy" && name %in% inactive_legacy && all(is.na(result[[name]])))
       result[[name]] <- rep(0,length(time))
     require_that(length(result[[name]]) == length(time), paste("Wrong output length", name))
