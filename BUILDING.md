@@ -58,14 +58,45 @@ The experimental `-DFUSE_MPI=ON` configuration requires MPI Fortran and
 builds fuse_mpi.exe with __MPI__ defined. Serial tests do not validate MPI.
 Use separate single-configuration build directories.
 
+## Shared Fortran objects
+
+The internal static library `fuse_core` contains the production routines and
+the SCE optimizer. The build tree holds `libfuse_core.a` and its Fortran
+modules. Only the main program is compiled separately for `bin/fuse.exe`.
+Installation still publishes just the executable.
+
+Each native test links the same archive. Its own objects are linked first,
+so the test SCE optimizer and manufactured RHS resolve their respective
+symbols before the linker searches the archive. Keep those production
+implementations in separate source files and avoid whole-archive linking.
+The solver test's RHS must match the production procedure interface.
+Changes to generated version information can still trigger incremental
+recompilation of the shared global data and dependent sources.
+
 ## Regression tests
 
 With Rscript on PATH at configure time, CTest registers fast and full
-runs plus any available Stage 2 process scripts. Without it only the version
-test runs. Use `ctest --test-dir cmake-build -N` to check registration.
+runs plus any available Stage 2 process scripts. Without it the version
+and native Fortran unit tests still run. Use `ctest --test-dir cmake-build -N` to check registration.
 Use `-L fast`, `-L full`, `-L process` or `-R '^physics_mode$'` to select
 tests. Results accumulate in the build's Testing directory. The full suite
-includes the fast cases. Use `-DBUILD_TESTING=OFF` for a build without tests.
+includes the fast cases. The test definitions live in
+`cmake/RegressionTests.cmake`. Native test targets are compiled after FUSE
+and one at a time in declaration order, even in a parallel build. Source
+files within each target can still compile in parallel. Each test has a
+separate Fortran module directory.
+
+A normal build compiles FUSE and all native unit tests. To select only the
+production executable or explicitly build the native test suite, use:
+
+```bash
+cmake --build cmake-build --target fuse --parallel 4
+cmake --build cmake-build --target fuse_unit_tests --parallel 4
+```
+
+Building an individual native test target also builds any out-of-date
+predecessor targets in the chain. Use `-DBUILD_TESTING=OFF` for a build
+without test targets.
 
 CTest checks execution and repeatability. For strict cross-build comparisons
 use the R runner directly. Each output must be new. Keep binaries unchanged
@@ -89,6 +120,12 @@ checkout. Do not run Make and CMake in the same output directory.
 
 All serial CMake build configurations write the executable to
 `bin/fuse.exe`. Intermediate compilation files remain in their
-respective CMake build directories. Building a different configuration
-replaces the executable in `bin/`. The legacy Make build also writes
-to this location.
+respective CMake build directories. Native unit-test executables are in
+`bin/tests/` (for example, `bin/tests/solver_diagnostics_unit`).
+CTest selects their paths automatically. Building a different configuration
+replaces the corresponding executables in these shared output directories.
+The legacy Make build also writes `bin/fuse.exe`.
+
+When updating an older CMake build, existing unit-test binaries directly in
+`bin/` are not moved or deleted automatically. They can be removed manually
+after verifying the new executables in `bin/tests/` (keep `bin/fuse.exe`).

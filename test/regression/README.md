@@ -5,12 +5,20 @@ The R scripts run the unmodified serial Fortran executables. The only R package 
 ## Selecting a CMake build
 
 Modern FUSE uses CMake, with intermediate files in `cmake-build/` and the
-serial executable in `bin/fuse.exe`. To build manually from the repository root:
+serial executable in `bin/fuse.exe`. Native unit-test targets are built
+one at a time after FUSE (with parallel compilation within each target),
+and executables are placed in `bin/tests/`. To build manually from the
+repository root:
 
 ```bash
 cmake -S . -B cmake-build -DCMAKE_BUILD_TYPE=Release
 cmake --build cmake-build --parallel 8
 ```
+
+Each native test links `fuse_core` and compiles only its test sources.
+The SCE test supplies its own optimizer. The solver diagnostics test
+uses the production solver object with the manufactured RHS. Test-local
+module directories keep its additional controls private to that test.
 
 The regression runner uses `bin/fuse.exe` by default. Use `--build` to configure
 and compile automatically, or `--exe bin/fuse.exe` (or another executable path
@@ -562,7 +570,7 @@ is intentionally unchanged (inspect the reported
 residual rather than treating any nonzero exit as evidence):
 
 ```sh
-bin/storage_floor_unit --require-conservation
+bin/tests/storage_floor_unit --require-conservation
 Rscript test/regression/storage_floor.R /path/to/new/wb3-strict \
     --exe "$PWD/bin/fuse.exe" --require-conservation
 ```
@@ -680,7 +688,7 @@ configuration; unsupported architectures have not gained derivative
 support.
 
 From the repository root (reuse the configured build, which writes
-executables to bin/):
+FUSE to `bin/` and native unit tests to `bin/tests/`):
 
 ```sh
 cmake --build cmake-build-wb1 --parallel 8
@@ -690,7 +698,7 @@ ctest --test-dir cmake-build-wb1 -R '^(smooth_power_unit|smooth_fraction_unit|co
 The same native test has a strict mode for the subsequent corrections:
 
 ```sh
-bin/constitutive_boundary_unit --require-admissibility
+bin/tests/constitutive_boundary_unit --require-admissibility
 ```
 
 Strict mode still includes the original physics. Expect exit status 1
@@ -705,7 +713,7 @@ Those components retain their dedicated process/balance regressions.
 ### Differentiable solver diagnostics
 
 ```bash
-bin/solver_diagnostics_unit
+bin/tests/solver_diagnostics_unit
 ctest --test-dir cmake-build-wb1 --output-on-failure -R '^(solver_diagnostics_unit|physics_mode)$'
 ```
 
@@ -779,7 +787,7 @@ original solver or to the constitutive equations.
 
 ```sh
 cmake --build cmake-build-wb1 --parallel 8
-bin/zero_storage_unit
+bin/tests/zero_storage_unit
 ctest --test-dir cmake-build-wb1 --output-on-failure -R '^(zero_storage_unit|solver_diagnostics_unit|physics_mode|smooth_power_unit|smooth_fraction_unit|constitutive_boundary_unit|water_balance(_unit)?|storage_floor(_unit)?)$'
 ```
 
@@ -810,7 +818,7 @@ are specific to the active differentiable two-store soil configuration.
 
 ```sh
 cmake --build cmake-build-wb1 --parallel 8
-bin/solver_diagnostics_unit
+bin/tests/solver_diagnostics_unit
 ctest --test-dir cmake-build-wb1 --output-on-failure
 ```
 

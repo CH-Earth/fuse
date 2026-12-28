@@ -52,6 +52,7 @@ find_library(NETCDF_C_LIBRARY netcdf
 # 3. Explicit source file list
 # =============================================================================
 
+set(FUSE_DRIVER src/driver/fuse_driver.f90)
 set(FUSE_SOURCES
 
   # External mizuRoute routing library
@@ -86,7 +87,6 @@ set(FUSE_SOURCES
 
   # Model drivers and calibration interface
   src/driver/functn.f90
-  src/driver/fuse_driver.f90
   src/driver/fuse_evaluate.f90
   src/driver/sce_callback_context.f90
   src/driver/sce_driver.f90
@@ -261,37 +261,32 @@ set(FUSE_SOURCES
 # SCE optimizer (legacy fixed-format Fortran)
 set(SCE_SOURCE src/sce/sce_16plus.f)
 # =============================================================================
-# 4. Build the FUSE executable
+# 4. Build the common static library and the FUSE driver
 # =============================================================================
 
-# Location of compiled executables
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/bin")
+set(FUSE_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules")
 
-# Create the executable
-add_executable(fuse ${FUSE_SOURCES} ${SCE_SOURCE})
-
-# Executable suffix and location of compiled Fortran modules
-set_target_properties(fuse PROPERTIES
-  SUFFIX ".exe"
-  Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/modules"
-)
-
-# Fortran preprocessing and source format
-set_source_files_properties(${FUSE_SOURCES} PROPERTIES Fortran_PREPROCESS ON)
-set_source_files_properties(${SCE_SOURCE} PROPERTIES Fortran_FORMAT FIXED)
-
-# Include directories
-target_include_directories(fuse PRIVATE
-  "${CMAKE_CURRENT_BINARY_DIR}/generated"
+# Keep the program entry point out of the archive. Each production source
+# contributes one object, shared by the driver and the native tests.
+add_library(fuse_core STATIC ${FUSE_SOURCES} ${SCE_SOURCE})
+set_target_properties(fuse_core PROPERTIES Fortran_MODULE_DIRECTORY "${FUSE_MODULE_DIR}")
+target_include_directories(fuse_core PUBLIC
+  "${FUSE_MODULE_DIR}"
   "${NETCDF_FORTRAN_INCLUDE_DIR}"
-)
-
-# External libraries
-target_link_libraries(fuse PRIVATE
+  PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_libraries(fuse_core PUBLIC
   toml-f::toml-f
   "${NETCDF_FORTRAN_LIBRARY}"
-  "${NETCDF_C_LIBRARY}"
-)
+  "${NETCDF_C_LIBRARY}")
+
+add_executable(fuse ${FUSE_DRIVER})
+set_target_properties(fuse PROPERTIES SUFFIX ".exe")
+target_link_libraries(fuse PRIVATE fuse_core)
+target_include_directories(fuse PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+
+set_source_files_properties(${FUSE_SOURCES} ${FUSE_DRIVER} PROPERTIES Fortran_PREPROCESS ON)
+set_source_files_properties(${SCE_SOURCE} PROPERTIES Fortran_FORMAT FIXED)
 
 # =============================================================================
 # 5. Optional MPI support
@@ -299,8 +294,8 @@ target_link_libraries(fuse PRIVATE
 
 if(FUSE_MPI)
   find_package(MPI REQUIRED COMPONENTS Fortran)
-  target_link_libraries(fuse PRIVATE MPI::MPI_Fortran)
-  target_compile_definitions(fuse PRIVATE __MPI__)
+  target_link_libraries(fuse_core PUBLIC MPI::MPI_Fortran)
+  target_compile_definitions(fuse_core PUBLIC __MPI__)
   set_target_properties(fuse PROPERTIES OUTPUT_NAME fuse_mpi)
 endif()
 # =============================================================================
@@ -319,7 +314,7 @@ if(CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
     -finit-real=snan -finit-integer=-999999 -finit-logical=false
   )
   # Apply debug flags only to Debug builds, including multi-config generators.
-  set_property(SOURCE ${FUSE_SOURCES} PROPERTY COMPILE_OPTIONS
+  set_property(SOURCE ${FUSE_SOURCES} ${FUSE_DRIVER} PROPERTY COMPILE_OPTIONS
     "${FORTRAN_FREE_FORMAT_FLAGS}" "$<$<CONFIG:Debug>:${FORTRAN_DEBUG_FLAGS}>")
   # Keep the legacy optimizer at O2 in every build configuration.
   set_property(SOURCE ${SCE_SOURCE} PROPERTY COMPILE_OPTIONS -O2)
@@ -333,7 +328,7 @@ add_custom_target(fuse_version
   COMMAND "${CMAKE_COMMAND}" "-DROOT=${CMAKE_CURRENT_SOURCE_DIR}" -P
           "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Version.cmake"
   BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/generated/fuseversion.inc" VERBATIM)
-add_dependencies(fuse fuse_version)
+add_dependencies(fuse_core fuse_version)
 # =============================================================================
 # 8. Installation
 # =============================================================================
@@ -345,200 +340,5 @@ install(TARGETS fuse RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 # =============================================================================
 
 if(BUILD_TESTING AND NOT FUSE_MPI)
-  add_test(NAME version COMMAND fuse --version)
-  set_tests_properties(version PROPERTIES LABELS smoke PASS_REGULAR_EXPRESSION "Git hash")
-  # Standalone metric arithmetic test; no NetCDF or solver dependencies.
-  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/metric-test-modules")
-  add_executable(metrics_unit src/numrec/nrtype.f90 src/runtime/metrics.f90 test/regression/metrics_unit.f90)
-  set_target_properties(metrics_unit PROPERTIES
-    Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/metric-test-modules")
-  add_test(NAME metrics_unit COMMAND metrics_unit)
-  set_tests_properties(metrics_unit PROPERTIES LABELS process)
-  # Test the production routing kernel and queue lifecycle without the driver.
-  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/routing-test-modules")
-  add_executable(routing_reset_unit
-    src/numrec/nrtype.f90 src/share/multiconst.f90
-    src/numrec/nr.f90 src/numrec/nrutil.f90
-    src/numrec/gammp.f90 src/numrec/gammln.f90 src/numrec/gcf.f90 src/numrec/gser.f90
-    src/types/multiparam_types.f90 src/types/info_types.f90
-    src/types/model_defn_types.f90 src/share/fuse_globaldata.f90
-    src/share/model_defn_data.f90 src/share/model_defnames.f90
-    src/types/multi_flux_types.f90 src/types/multiroute_types.f90
-    src/prelim/qtimedelay.f90 src/physics_orig/q_overland.f90
-    test/regression/routing_reset_unit.f90)
-  set_target_properties(routing_reset_unit PROPERTIES
-    Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/routing-test-modules")
-  target_include_directories(routing_reset_unit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-  add_dependencies(routing_reset_unit fuse_version)
-  add_test(NAME routing_reset_unit COMMAND routing_reset_unit)
-  set_tests_properties(routing_reset_unit PROPERTIES LABELS process)
-  # Production SCE driver/context with a synchronous test-only optimizer.
-  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sce-context-test-modules")
-  add_executable(sce_context_unit
-    src/numrec/nrtype.f90
-    external/mizuRoute/route/build/src/public_var.f90
-    external/mizuRoute/route/build/src/datetime_data.f90
-    external/mizuRoute/route/build/src/dataTypes.f90
-    src/types/multiparam_types.f90 src/types/info_types.f90
-    src/types/model_defn_types.f90 src/types/multiforce_types.f90
-    src/types/multibands_types.f90 src/types/multistate_types.f90
-    src/types/multi_flux_types.f90 src/types/multiroute_types.f90
-    src/types/multistats_types.f90 src/types/mizuRoute_types.f90
-    src/types/domain_types.f90 src/types/work_types.f90
-    src/share/fuse_globaldata.f90 src/share/model_defn_data.f90
-    src/share/multiparam_data.f90 src/util/getpar_str.f90
-    src/util/parameter_transform.f90
-    src/driver/sce_callback_context.f90 src/driver/sce_driver.f90
-    test/regression/sce_context_unit.f90)
-  set_target_properties(sce_context_unit PROPERTIES
-    Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sce-context-test-modules")
-  target_include_directories(sce_context_unit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-  add_dependencies(sce_context_unit fuse_version)
-  add_test(NAME sce_context_unit COMMAND sce_context_unit)
-  set_tests_properties(sce_context_unit PROPERTIES LABELS process)
-  # Working-precision characterization of the original full-step storage floor.
-  # Uses the production baseflow, state equations and state-update routines.
-  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/storage-floor-test-modules")
-  add_executable(storage_floor_unit
-    src/numrec/nrtype.f90 src/share/fuse_globaldata.f90
-    src/types/model_defn_types.f90 src/share/model_defn_data.f90 src/share/model_defnames.f90
-    src/types/multiparam_types.f90 src/share/multiparam_data.f90
-    src/types/multistate_types.f90 src/share/multistate_data.f90
-    src/types/multiforce_types.f90 src/share/multiforce_data.f90
-    src/types/multi_flux_types.f90 src/share/multi_flux_data.f90
-    src/prelim/bucketsize.f90 src/physics_orig/q_baseflow.f90
-    src/physics_orig/mstate_eqn.f90 src/physics_orig/updatstate.f90
-    test/regression/storage_floor_unit.f90)
-  set_target_properties(storage_floor_unit PROPERTIES
-    Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/storage-floor-test-modules")
-  target_include_directories(storage_floor_unit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-  add_dependencies(storage_floor_unit fuse_version)
-  add_test(NAME storage_floor_unit COMMAND storage_floor_unit)
-  set_tests_properties(storage_floor_unit PROPERTIES LABELS process)
-  add_executable(smooth_power_unit src/numrec/nrtype.f90 src/physics/smoothers.f90
-    test/regression/smooth_power_unit.f90)
-  set_target_properties(smooth_power_unit PROPERTIES
-    Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smooth-power-test-modules")
-  add_test(NAME smooth_power_unit COMMAND smooth_power_unit)
-  set_tests_properties(smooth_power_unit PROPERTIES LABELS process)
-
-  # Normalized softplus evaporation fraction and partial derivatives.
-  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smooth-fraction-test-modules")
-  add_executable(smooth_fraction_unit src/numrec/nrtype.f90 src/physics/smoothers.f90
-    test/regression/smooth_fraction_unit.f90)
-  set_target_properties(smooth_fraction_unit PROPERTIES
-    Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/smooth-fraction-test-modules")
-  add_test(NAME smooth_fraction_unit COMMAND smooth_fraction_unit)
-  set_tests_properties(smooth_fraction_unit PROPERTIES LABELS process)
-
-  # Soil constitutive laws at physical state boundaries, without integration.
-  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/constitutive-boundary-test-modules")
-  add_executable(constitutive_boundary_unit
-    src/numrec/nrtype.f90 src/share/multiconst.f90 src/numrec/nr.f90 src/numrec/nrutil.f90
-    src/numrec/gammp.f90 src/numrec/gammln.f90 src/numrec/gcf.f90 src/numrec/gser.f90
-    src/share/fuse_globaldata.f90 src/share/model_numerix.f90
-    src/types/model_defn_types.f90 src/share/model_defn_data.f90 src/share/model_defnames.f90
-    src/types/multiparam_types.f90 src/share/multiparam_data.f90
-    src/types/multistate_types.f90 src/share/multistate_data.f90
-    src/types/multiforce_types.f90 src/share/multiforce_data.f90
-    src/types/multi_flux_types.f90 src/share/multi_flux_data.f90
-    src/types/multibands_types.f90 src/types/multiroute_types.f90 src/types/multistats_types.f90
-    src/types/work_types.f90
-    src/prelim/assign_stt.f90 src/prelim/bucketsize.f90 src/prelim/mean_tipow.f90 src/prelim/qbsaturatn.f90
-    src/util/xtry_2_str.f90 src/util/str_2_xtry.f90
-    src/physics_orig/mod_derivs.f90 src/physics_orig/mstate_eqn.f90
-    src/physics_orig/qsatexcess.f90 src/physics_orig/evap_upper.f90 src/physics_orig/evap_lower.f90
-    src/physics_orig/qinterflow.f90 src/physics_orig/qpercolate.f90 src/physics_orig/q_baseflow.f90
-    src/physics_orig/q_misscell.f90 src/solver_orig/logismooth.f90
-    src/physics/smoothers.f90 src/physics/mstate_rhs_diff.f90
-    src/physics/qsatexcess_diff.f90 src/physics/evap_upper_diff.f90 src/physics/evap_lower_diff.f90
-    src/physics/qinterflow_diff.f90 src/physics/qpercolate_diff.f90 src/physics/q_baseflow_diff.f90
-    src/physics/q_misscell_diff.f90 src/physics/mod_derivs_diff.f90
-    test/regression/constitutive_boundary_unit.f90)
-  set_target_properties(constitutive_boundary_unit PROPERTIES
-    Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/constitutive-boundary-test-modules")
-  target_include_directories(constitutive_boundary_unit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-  add_dependencies(constitutive_boundary_unit fuse_version)
-  # Strict mode still includes original capacity checks.
-  add_test(NAME constitutive_boundary_unit
-    COMMAND "${CMAKE_COMMAND}" "-DEXE=$<TARGET_FILE:constitutive_boundary_unit>"
-      -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ConstitutiveBoundaryTest.cmake")
-  set_tests_properties(constitutive_boundary_unit PROPERTIES LABELS process)
-  # Exercise the production implicit solver with a test-only manufactured RHS.
-  # Isolate module files so the RHS double cannot affect the fuse executable.
-  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/solver-diagnostics-test-modules")
-  add_executable(solver_diagnostics_unit
-    src/numrec/nrtype.f90 src/share/multiconst.f90 src/numrec/nr.f90 src/numrec/nrutil.f90
-    src/numrec/ludcmp.f90 src/numrec/lubksb.f90
-    src/share/fuse_globaldata.f90 src/share/model_numerix.f90
-    src/types/model_defn_types.f90 src/share/model_defn_data.f90 src/share/model_defnames.f90
-    src/types/multiparam_types.f90 src/share/multiparam_data.f90
-    src/types/multistate_types.f90 src/share/multistate_data.f90
-    src/types/multiforce_types.f90 src/share/multiforce_data.f90
-    src/types/multi_flux_types.f90 src/types/multibands_types.f90
-    src/types/multiroute_types.f90 src/types/multistats_types.f90
-    src/types/work_types.f90 src/types/info_types.f90
-    src/util/xtry_2_str.f90 src/util/str_2_xtry.f90
-    src/physics/fix_ovshoot.f90 src/physics/conserve_clamp.f90
-    test/regression/solver_diagnostics_rhs.f90 src/physics/implicit_solve.f90
-    test/regression/solver_diagnostics_unit.f90)
-  set_target_properties(solver_diagnostics_unit PROPERTIES
-    Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/solver-diagnostics-test-modules")
-  target_include_directories(solver_diagnostics_unit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-  add_dependencies(solver_diagnostics_unit fuse_version)
-  add_test(NAME solver_diagnostics_unit COMMAND solver_diagnostics_unit)
-  set_tests_properties(solver_diagnostics_unit PROPERTIES LABELS process)
-  # Exact dry-state tests link the production differentiable RHS and solver.
-  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/zero-storage-test-modules")
-  add_executable(zero_storage_unit
-    src/numrec/nrtype.f90 src/share/multiconst.f90 src/numrec/nr.f90 src/numrec/nrutil.f90
-    src/numrec/gammp.f90 src/numrec/gammln.f90 src/numrec/gcf.f90 src/numrec/gser.f90
-    src/share/fuse_globaldata.f90 src/share/model_numerix.f90
-    src/types/model_defn_types.f90 src/share/model_defn_data.f90 src/share/model_defnames.f90
-    src/types/multiparam_types.f90 src/share/multiparam_data.f90
-    src/types/multistate_types.f90 src/share/multistate_data.f90
-    src/types/multiforce_types.f90 src/share/multiforce_data.f90
-    src/types/multi_flux_types.f90 src/share/multi_flux_data.f90
-    src/types/multibands_types.f90 src/types/multiroute_types.f90 src/types/multistats_types.f90
-    src/types/work_types.f90 src/types/info_types.f90
-    src/prelim/assign_stt.f90 src/prelim/bucketsize.f90 src/prelim/mean_tipow.f90 src/prelim/qbsaturatn.f90
-    src/util/xtry_2_str.f90 src/util/str_2_xtry.f90
-    src/physics/smoothers.f90 src/physics/mstate_rhs_diff.f90
-    src/physics/qsatexcess_diff.f90 src/physics/evap_upper_diff.f90 src/physics/evap_lower_diff.f90
-    src/physics/qinterflow_diff.f90 src/physics/qpercolate_diff.f90 src/physics/q_baseflow_diff.f90
-    src/physics/q_misscell_diff.f90 src/physics/mod_derivs_diff.f90
-    src/numrec/ludcmp.f90 src/numrec/lubksb.f90
-    src/physics/fix_ovshoot.f90 src/physics/conserve_clamp.f90 src/physics/implicit_solve.f90
-    test/regression/zero_storage_unit.f90)
-  set_target_properties(zero_storage_unit PROPERTIES
-    Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/zero-storage-test-modules")
-  target_include_directories(zero_storage_unit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-  add_dependencies(zero_storage_unit fuse_version)
-  add_test(NAME zero_storage_unit COMMAND zero_storage_unit)
-  set_tests_properties(zero_storage_unit PROPERTIES LABELS process)
-  find_program(RSCRIPT Rscript)
-  if(RSCRIPT)
-    function(fuse_test name script label)
-      add_test(NAME ${name} COMMAND "${CMAKE_COMMAND}"
-        "-DRSCRIPT=${RSCRIPT}" "-DEXE=$<TARGET_FILE:fuse>" "-DNAME=${name}"
-        "-DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/test/regression/${script}.R"
-        "-DARG=${ARGN}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Test.cmake")
-      set_tests_properties(${name} PROPERTIES LABELS "${label}")
-    endfunction()
-    fuse_test(fast run fast)
-    fuse_test(full run full --full)
-    add_test(NAME water_balance_unit
-      COMMAND "${RSCRIPT}" "${CMAKE_CURRENT_SOURCE_DIR}/test/stress/test_diagnostics.R")
-    set_tests_properties(water_balance_unit PROPERTIES LABELS process)
-    add_test(NAME stress_three_way_unit
-      COMMAND "${RSCRIPT}" "${CMAKE_CURRENT_SOURCE_DIR}/test/stress/test_three_way.R")
-    set_tests_properties(stress_three_way_unit PROPERTIES LABELS process)
-    foreach(script physics_mode precipitation_phase precipitation_transfer time_windows objective_metrics routing_reset routing_cells snow_band_areas output_timing water_balance storage_floor)
-      if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test/regression/${script}.R")
-        fuse_test(${script} ${script} process)
-      endif()
-    endforeach()
-  else()
-    message(WARNING "Rscript missing. Only the version smoke test is available.")
-  endif()
+  include(cmake/RegressionTests.cmake)
 endif()
