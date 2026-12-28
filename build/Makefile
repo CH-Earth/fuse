@@ -327,6 +327,7 @@ FUSE_PHYSICS += mstate_rhs_diff.f90
 FUSE_PHYSICS += mod_derivs_diff.f90
 FUSE_PHYSICS += conserve_clamp.f90
 FUSE_PHYSICS += fix_ovshoot.f90
+FUSE_PHYSICS += soil_evaluate.f90
 FUSE_PHYSICS += implicit_solve.f90
 FUSE_PHYSICS += physics_diff.f90
 PHYSICS = $(patsubst %, $(PHYSICS_DIR)/%, $(FUSE_PHYSICS))

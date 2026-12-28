@@ -28,36 +28,17 @@ module implicit_solve_module
 
  contains
 
- ! ----- calculate dx/dt=g(x) -----------------------------------------------------------
+ ! Keep the native solver's evaluation counts local to this adapter.
  subroutine dx_dt(fuseStruct, x_try, g_x, J_g)
- use MOD_DERIVS_DIFF_module, only: MOD_DERIVS_DIFF      ! compute dx/dt
- implicit none
- ! input
- type(fuse_work) , intent(inout)            :: fuseStruct  ! fuse work structure
- real(wp)        , intent(in)               :: x_try(:)    ! trial state vector
- ! output
- real(wp)        , intent(out)              :: g_x(:)      ! dx/dt=g(x)
- real(wp)        , intent(out)  , optional  :: J_g(:,:)    ! flux Jacobian matrix
- ! internal
- logical(lgt)                               :: comp_dflux  ! flag to compute flux derivatives
- ! --------------------------------------------------------------------------------------
+ use soil_evaluate_module, only: evaluate_soil
+ type(fuse_work), intent(inout) :: fuseStruct
+ real(wp), intent(in) :: x_try(:)
+ real(wp), intent(out) :: g_x(:)
+ real(wp), intent(out), optional :: J_g(:,:)
 
- comp_dflux = present(J_g)
-
- ! put data in structure
- call XTRY_2_STR(x_try, fuseStruct%step%state1)
-
- ! run the fuse physics
- if (present(J_g)) then
-  call mod_derivs_diff(fuseStruct, g_x, J_g)
-  NUM_JACOBIAN = NUM_JACOBIAN + 1
- else
-  call mod_derivs_diff(fuseStruct, g_x)
- end if
- 
- ! track the total number of function calls
+ call evaluate_soil(fuseStruct, x_try, g_x, J_g)
+ if (present(J_g)) NUM_JACOBIAN = NUM_JACOBIAN + 1
  NUM_FUNCS = NUM_FUNCS + 1
-
  end subroutine dx_dt
 
  ! ----- calculate the Jacobian of g(x) -------------------------------------------------

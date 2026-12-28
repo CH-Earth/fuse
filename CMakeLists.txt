@@ -139,6 +139,7 @@ set(FUSE_SOURCES
   src/physics/evap_lower_diff.f90
   src/physics/evap_upper_diff.f90
   src/physics/fix_ovshoot.f90
+  src/physics/soil_evaluate.f90
   src/physics/implicit_solve.f90
   src/physics/mod_derivs_diff.f90
   src/physics/mstate_rhs_diff.f90

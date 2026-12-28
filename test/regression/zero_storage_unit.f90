@@ -15,6 +15,7 @@ program zero_storage_unit
   use xtry_2_str_module, only: XTRY_2_STR
   use str_2_xtry_module, only: STR_2_XTRY
   use mod_derivs_diff_module, only: MOD_DERIVS_DIFF
+  use soil_evaluate_module, only: evaluate_soil
   use implicit_solve_module, only: implicit_solve
   use overshoot_module, only: get_bounds
   use conserve_clamp_module, only: conserve_clamp
@@ -74,6 +75,7 @@ program zero_storage_unit
       MPARAM%PERCEXP=exponents(j)
       MPARAM%QB_POWR=exponents(j)
       call derive()
+      call check_evaluator()
       call get_bounds(work,lower,upper)
       call require(all(lower==0._wp),'physical zero lower bounds')
       do k=1,2
@@ -265,6 +267,33 @@ contains
     work%adj%df_dS=zero_flux
     call MOD_DERIVS_DIFF(work,out,jg)
   end subroutine
+
+  ! Compare with the direct physics path, reusing the trial workspace
+  ! across wet/dry calls and both Jacobian request orders.
+  subroutine check_evaluator()
+    use model_numerix, only: NUM_FUNCS, NUM_JACOBIAN
+    real(wp), parameter :: wet(2)=[20._wp,50._wp], dry(2)=[0._wp,0._wp]
+    real(wp) :: expected(2), actual(2), jref(2,2), jtest(2,2), mapped(2)
+    type(FLUXES) :: ref_flux
+
+    call rhs(wet,20._wp,4._wp,expected,jref)
+    ref_flux=work%step%flux
+    NUM_FUNCS=17
+    NUM_JACOBIAN=9
+    call evaluate_soil(work,dry,actual,jtest)
+    call require(all(actual==[20._wp,0._wp]),'evaluator dry tendency')
+    call evaluate_soil(work,wet,actual)
+    call require(all(actual==expected),'evaluator RHS without Jacobian')
+    call require(work%step%flux%QSURF==ref_flux%QSURF.and.work%step%flux%EVAP_1==ref_flux%EVAP_1.and. &
+                 work%step%flux%EVAP_2==ref_flux%EVAP_2.and.work%step%flux%QPERC_12==ref_flux%QPERC_12.and. &
+                 work%step%flux%QBASE_2==ref_flux%QBASE_2,'evaluator wet fluxes')
+    call evaluate_soil(work,dry,actual)
+    call evaluate_soil(work,wet,actual,jtest)
+    call STR_2_XTRY(work%step%state1,mapped)
+    call require(all(mapped==wet),'evaluator trial state')
+    call require(all(actual==expected).and.all(jtest==jref),'evaluator repeated RHS and Jacobian')
+    call require(NUM_FUNCS==17.and.NUM_JACOBIAN==9,'evaluator changed solver counters')
+  end subroutine check_evaluator
 
   subroutine check_dry_fluxes()
     real(wp) :: out(2)
