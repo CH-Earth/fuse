@@ -52,7 +52,7 @@ both sets of executables available without replacing `bin/fuse.exe`.
 ```bash
 git submodule update --init -- external/toml-f external/mizuRoute external/sundials
 for mode in OFF ON; do
-  b="$PWD/cmake-build-wb3b3c-$mode"
+  b="$PWD/cmake-build-wb3b3d-$mode"
   cmake -S . -B "$b" -DCMAKE_BUILD_TYPE=Release -DFUSE_SUNDIALS="$mode" \
     -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$b/bin" || break
   cmake --build "$b" --parallel 4 || break
@@ -60,11 +60,24 @@ for mode in OFF ON; do
 done
 ```
 
-The enabled build adds `cvodes_unit` and `ida_smoke` under the
-`sundials` label. The CVODES test deliberately fails a callback and
-verifies recovery. Verbose output can include an expected CVODES error
-during this check. The IDA test is a separate executable. FUSE continues
+The enabled build adds `cvodes_unit`, `cvodes_soil_unit` and `ida_smoke` under the
+`sundials` label. Both CVODES tests deliberately fail a callback and
+verify recovery. Verbose output can include expected CVODES errors at
+t=1 (manufactured problem) and t=1.25 (soil problem). The IDA test is a separate executable. FUSE continues
 to use its existing model solvers. No new runtime setting is available yet.
+
+Run `ctest --test-dir "$b" -R '^cvodes_soil_unit$' --no-tests=error -V`
+in the enabled tree to see the component water balances and tolerance
+study. The serial soil test drives the two-store evaluator with prescribed
+effective precipitation and PET. Snow and routing remain outside the test.
+It preserves nine quadrature amounts in mm and computes their mean rates
+in mm/day. Saturated area and storage tendencies are endpoint diagnostics.
+The printed counts measure RHS and quadrature callback invocations, including
+numerical Jacobian probes in the RHS count. Domain retries count recoverable
+callback returns. These counts do not measure accepted steps or Newton
+iterations. The fixture checks a linear groundwater recession independently
+and compares the nonlinear trajectory against a tighter CVODES solve.
+A failed sequence has no valid intervals and never falls back to Euler.
 
 `integrate_cvodes` runs a serial BDF solve with a dense numerical Jacobian.
 Provide one C-interoperable data pointer per interval, with each target

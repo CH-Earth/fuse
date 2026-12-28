@@ -75,6 +75,9 @@ if(FUSE_SUNDIALS)
   target_link_libraries(ida_smoke PRIVATE sundials_fida_mod_static sundials_ida_static)
   add_test(NAME ida_smoke COMMAND ida_smoke)
   fuse_add_unit_test(cvodes_unit)
+  fuse_add_unit_test(cvodes_soil_unit test/regression/cvodes_soil_reference.f90)
+  set_tests_properties(cvodes_soil_unit PROPERTIES LABELS "process;sundials" TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "PASS: CVODES two-store soil")
   set_tests_properties(ida_smoke cvodes_unit PROPERTIES LABELS "smoke;sundials" TIMEOUT 60)
 endif()
 
