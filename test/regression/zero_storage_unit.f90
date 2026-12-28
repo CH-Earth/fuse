@@ -6,7 +6,6 @@ program zero_storage_unit
   use model_defn, only: SMODL, NSTATE
   use model_defnames
   use multiparam, only: MPARAM, DPARAM, PARADJ
-  use multiforce, only: deltim
   use model_numerix, only: NUMSUB_NOCONV, NUMSUB_ACCEPT
   use work_types, only: fuse_work
   use multi_flux_types, only: FLUXES
@@ -34,6 +33,7 @@ program zero_storage_unit
   type(fuse_work) :: work
   type(differentiable_solver_config) :: solver
   type(PARADJ) :: baseline
+  real(wp) :: interval
   real(wp) :: lower(2),upper(2),x(2),y(2),g(2),jac(2,2),gp(2),gm(2),h,old,pl,ph
   real(wp) :: p,pet,step_res(2),total_res(2),initial(2),ref
   real(wp), parameter :: exponents(4)=[1._wp,1.5_wp,2._wp,10._wp]
@@ -67,7 +67,7 @@ program zero_storage_unit
   MPARAM%BASERTE=1000._wp
   MPARAM%LOGLAMB=6._wp
   MPARAM%TISHAPE=3._wp
-  deltim=1._wp
+  interval=1._wp
 
   do i=1,size(arno)
     MPARAM%AXV_BEXP=arno(i)
@@ -186,6 +186,19 @@ program zero_storage_unit
   MPARAM%QB_POWR=1._wp
   MPARAM%AXV_BEXP=.25_wp
   call derive()
+  ! Exercise a shorter step with the production flux laws and check both
+  ! implicit storage equations before the existing daily recession test.
+  context='quarter-day linear recession'
+  interval=.25_wp
+  x=[1.e-9_wp,1.e-11_wp]
+  call advance(x,0._wp,4._wp,y,step_res)
+  ref=x(1)/(1._wp+interval*(4._wp/DPARAM%MAXTENS_1+MPARAM%PERCRTE/MPARAM%MAXWATR_1))
+  call require(abs(y(1)-ref)<=1.e-5_wp*ref,'quarter-day upper recession')
+  ref=(x(2)+interval*MPARAM%PERCRTE*y(1)/MPARAM%MAXWATR_1)/ &
+      (1._wp+interval*DPARAM%QBSAT/MPARAM%MAXWATR_2)
+  call require(abs(y(2)-ref)<=1.e-5_wp*ref,'quarter-day lower recession')
+  call require(maxval(abs(step_res))<=1.e-5_wp*maxval(x),'quarter-day water balance')
+  interval=1._wp
   context='near-empty linear recession'
   x=[1.e-9_wp,1.e-11_wp]
   initial=x
@@ -193,10 +206,10 @@ program zero_storage_unit
   do n=1,60
     p=0._wp; pet=4._wp
     call advance(x,p,pet,y,step_res)
-    ref=x(1)/(1._wp+deltim*(pet/DPARAM%MAXTENS_1+MPARAM%PERCRTE/MPARAM%MAXWATR_1))
+    ref=x(1)/(1._wp+interval*(pet/DPARAM%MAXTENS_1+MPARAM%PERCRTE/MPARAM%MAXWATR_1))
     call require(abs(y(1)-ref)<=1.e-5_wp*max(ref,tiny(1._wp)), 'near-dry analytical upper recession')
-    ref=(x(2)+deltim*MPARAM%PERCRTE*y(1)/MPARAM%MAXWATR_1)/ &
-        (1._wp+deltim*DPARAM%QBSAT/MPARAM%MAXWATR_2)
+    ref=(x(2)+interval*MPARAM%PERCRTE*y(1)/MPARAM%MAXWATR_1)/ &
+        (1._wp+interval*DPARAM%QBSAT/MPARAM%MAXWATR_2)
     call require(abs(y(2)-ref)<=1.e-5_wp*max(ref,tiny(1._wp)), 'near-dry analytical lower recession')
     call require(maxval(abs(step_res))<=1.e-5_wp*maxval(x),'near-dry relative balance')
     total_res=total_res+step_res
@@ -313,7 +326,7 @@ contains
     work%step%flux%EFF_PPT=rain
     work%step%force%PET=demand
     work%adj%df_dS=zero_flux
-    call implicit_solve(work,solver,before,after,NSTATE,ierr,message)
+    call implicit_solve(work,solver,interval,before,after,NSTATE,ierr,message)
     call require(ierr==0.and.NUMSUB_NOCONV==0.and.NUMSUB_ACCEPT==1,'converged implicit solve')
     call require(all(ieee_is_finite(after)).and.all(after>=0._wp),'finite feasible storage')
     call ledger(before,after,residual)
@@ -324,8 +337,8 @@ contains
     real(wp), intent(in) :: before(2),after(2)
     real(wp), intent(out) :: residual(2)
     associate(f=>work%step%flux)
-      residual(1)=after(1)-before(1)-deltim*(f%EFF_PPT-f%QSURF-f%EVAP_1-f%QPERC_12-f%QINTF_1-f%OFLOW_1)
-      residual(2)=after(2)-before(2)-deltim*(f%QPERC_12-f%QBASE_2-f%EVAP_2-f%OFLOW_2)
+      residual(1)=after(1)-before(1)-interval*(f%EFF_PPT-f%QSURF-f%EVAP_1-f%QPERC_12-f%QINTF_1-f%OFLOW_1)
+      residual(2)=after(2)-before(2)-interval*(f%QPERC_12-f%QBASE_2-f%EVAP_2-f%OFLOW_2)
     end associate
   end subroutine
 

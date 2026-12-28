@@ -13,7 +13,6 @@ module implicit_solve_module
 
  ! global data
  use model_defn, only: nState            ! number of state variables
- use multiforce, only: dt => deltim      ! time step
  use fuse_globaldata, only: isDebug           ! print flag
 
  use model_numerix, only: NUM_FUNCS      ! number of function calls
@@ -100,7 +99,7 @@ module implicit_solve_module
 
  ! ----- simple implicit solve for differentiable model  --------------------------
 
- subroutine implicit_solve(fuseStruct, solver, x0, x1, nx, ierr, message, isVerbose)
+ subroutine implicit_solve(fuseStruct, solver, dt, x0, x1, nx, ierr, message, isVerbose)
  USE nr, ONLY : lubksb,ludcmp
  USE overshoot_module, only : get_bounds             ! get state bounds
  USE overshoot_module, only : fix_ovshoot            ! constrain trial states only
@@ -110,6 +109,7 @@ module implicit_solve_module
  ! input-output
  type(fuse_work), intent(inout)        :: fuseStruct ! fuse work structure
  type(differentiable_solver_config), intent(in) :: solver
+ real(wp)       , intent(in)           :: dt         ! soil integration interval (days)
  real(wp)       , intent(in)           :: x0(:)      ! state vector at start of step
  real(wp)       , intent(out)          :: x1(:)      ! state vector at end of step
  integer(i4b)   , intent(in)           :: nx         ! number of state variables
@@ -172,7 +172,7 @@ module implicit_solve_module
  real(wp), parameter                :: epsb = 1.e-10_wp        ! small safety margin
  integer(i4b), parameter            :: ls_max = 5
  ! ----- procedure starts here --------------------------------------------------------------------
- ! Reset the solver diagnostics for this cell and forcing interval.
+ ! Reset the solver diagnostics for this cell and integration interval.
  ierr=0; message='implicit_solve/'
  NUM_FUNCS     = 0  ! residual/RHS evaluations, including line-search trials
  NUM_JACOBIAN  = 0  ! flux Jacobian evaluations

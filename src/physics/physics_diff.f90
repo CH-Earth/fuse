@@ -77,7 +77,7 @@ contains
   ! soil physics
   ! -------------------------
   
-  call implicit_solve(work, solver, work%num%x0, work%num%x1, nState, ierr, cmessage)
+  call implicit_solve(work, solver, dt_full, work%num%x0, work%num%x1, nState, ierr, cmessage)
   if (ierr /= 0) then; message=trim(message)//trim(cmessage); return; end if
 
   end subroutine physics_diff

@@ -1,6 +1,7 @@
 ! Verify residual convergence, conservative fallback, diagnostics and feedbacks.
 program solver_diagnostics_unit
   use nrtype, only: wp, i4b
+  use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_positive_inf
   use work_types, only: fuse_work
   use info_types, only: differentiable_solver_config
   use model_defn, only: nState, SMODL, CSTATE
@@ -31,6 +32,7 @@ program solver_diagnostics_unit
   type(statev), parameter :: zero_state=statev(0._wp,0._wp,0._wp,0._wp,0._wp,0._wp, &
                                                     0._wp,0._wp,0._wp,0._wp,0._wp,0._wp)
   type(differentiable_solver_config) :: solver
+  real(wp) :: interval
   real(wp) :: x0(2), x1(2), x3old(3), x3new(3), r(3)
   real(wp), parameter :: exact2(2)=[20._wp,30._wp], exact3(3)=[20._wp,30._wp,40._wp]
   integer(i4b) :: ierr
@@ -48,7 +50,9 @@ program solver_diagnostics_unit
   work%par%param_derive%MAXTENS_1 = DPARAM%MAXTENS_1
   work%par%param_derive%MAXTENS_2 = DPARAM%MAXTENS_2
   allocate(work%adj%df_dS(2))
-  deltim = 1._wp
+  ! Keep the global forcing interval distinct from every valid solver interval.
+  deltim = 3._wp
+  interval = 1._wp
   x0 = [50._wp, 50._wp]
 
   ! Poison the globals before the first solve; subsequent calls must reset them.
@@ -58,6 +62,23 @@ program solver_diagnostics_unit
   call check(0, 1, 1, 0, x0(1), 'initial residual already converged')
   call check(1, 3, 2, 1, x0(1)+1._wp, 'one Newton iteration')
   call check(2, 6, 3, 2, x0(1)+1._wp, 'backtracking, not temporal rejection')
+
+  ! A unit rate gives an exact increment equal to the interval in days.
+  interval = .25_wp
+  call check(1,3,2,1,50.25_wp,'quarter-day Newton step')
+  call recovered(11,1,1,0,[50.25_wp,50._wp],'nonfinite initial Jacobian','quarter-day fallback')
+  interval = 2._wp
+  call check(1,3,2,1,52._wp,'two-day Newton step')
+  interval = 0._wp
+  call failed(1,0,0,0,'time step','reject zero interval')
+  interval = -.5_wp
+  call failed(1,0,0,0,'time step','reject negative interval')
+  interval = ieee_value(0._wp,ieee_quiet_nan)
+  call failed(1,0,0,0,'time step','reject NaN interval')
+  interval = ieee_value(0._wp,ieee_positive_inf)
+  call failed(1,0,0,0,'time step','reject infinite interval')
+  if (deltim /= 3._wp) error stop 'solver modified global forcing interval'
+  interval = 1._wp
 
   ! A deliberately inaccurate Jacobian produces small steps but a large
   ! residual. Loose increment tolerance must not turn this into success.
@@ -96,7 +117,7 @@ program solver_diagnostics_unit
   call initialize(9)
   call feedback_residual(exact2,r(:2))
   if (maxval(abs(r(:2)))>1.e-12_wp) error stop 'two-store manufactured root'
-  call implicit_solve(work,solver,x0,x1,nState,ierr,message)
+  call implicit_solve(work,solver,interval,x0,x1,nState,ierr,message)
   call feedback_residual(x1,r(:2))
   if (ierr/=0.or.NUMSUB_NOCONV/=0.or.NUMSUB_ACCEPT/=1.or.NUMSUB_REJECT/=0.or. &
       NUM_FUNCS/=rhs_calls.or.NUM_JACOBIAN/=jac_calls.or. &
@@ -121,7 +142,7 @@ program solver_diagnostics_unit
   ! The manufactured exchange equations have the exact endpoint (20,30,40).
   call exchange_residual(exact3,r)
   if (maxval(abs(r))>1.e-12_wp) error stop 'three-store manufactured root'
-  call implicit_solve(work,solver,x3old,x3new,nState,ierr,message)
+  call implicit_solve(work,solver,interval,x3old,x3new,nState,ierr,message)
   call exchange_residual(x3new,r)
   if (ierr/=0.or.NUMSUB_NOCONV/=0.or.NUMSUB_ACCEPT/=1.or.NUMSUB_REJECT/=0.or. &
       NUM_FUNCS/=rhs_calls.or.NUM_JACOBIAN/=jac_calls.or. &
@@ -152,7 +173,7 @@ contains
     real(wp), intent(in) :: expected
     character(len=*), intent(in) :: label
     call initialize(which)
-    call implicit_solve(work,solver,x0,x1,nState,ierr,message)
+    call implicit_solve(work,solver,interval,x0,x1,nState,ierr,message)
     if (ierr /= 0 .or. NUM_FUNCS /= nf .or. NUM_JACOBIAN /= nj .or. &
         NUM_FUNCS /= rhs_calls .or. NUM_JACOBIAN /= jac_calls .or. &
         MAXNUM_ITERNS /= ni .or. NUMSUB_NOCONV /= 0 .or. &
@@ -170,18 +191,18 @@ contains
     character(len=*), intent(in) :: reason,label
     real(wp) :: r(2)
     call initialize(which)
-    call implicit_solve(work,solver,x0,x1,nState,ierr,message)
+    call implicit_solve(work,solver,interval,x0,x1,nState,ierr,message)
     associate(f=>work%step%flux)
-      r(1)=x1(1)-x0(1)-deltim*(f%EFF_PPT-f%QSURF-f%EVAP_1-f%QPERC_12-f%QINTF_1-f%OFLOW_1)
-      r(2)=x1(2)-x0(2)-deltim*(f%QPERC_12-f%EVAP_2-f%QBASE_2-f%OFLOW_2)
+      r(1)=x1(1)-x0(1)-interval*(f%EFF_PPT-f%QSURF-f%EVAP_1-f%QPERC_12-f%QINTF_1-f%OFLOW_1)
+      r(2)=x1(2)-x0(2)-interval*(f%QPERC_12-f%EVAP_2-f%QBASE_2-f%OFLOW_2)
     end associate
     if (ierr/=0.or.index(message,reason)==0.or.NUMSUB_NOCONV/=1.or. &
         NUMSUB_ACCEPT/=1.or.NUMSUB_REJECT/=0.or.MAXNUM_ITERNS/=ni.or. &
         NUM_FUNCS/=nf.or.NUM_JACOBIAN/=nj.or.NUM_FUNCS/=rhs_calls.or.NUM_JACOBIAN/=jac_calls.or. &
         maxval(abs(x1-expected))>1.e-12_wp.or.maxval(abs(r))>1.e-12_wp.or. &
         work%step%state1%WATR_1/=x1(1).or.work%step%state1%WATR_2/=x1(2).or. &
-        abs(work%step%dx_dt%WATR_1-(x1(1)-x0(1))/deltim)>1.e-12_wp.or. &
-        abs(work%step%dx_dt%WATR_2-(x1(2)-x0(2))/deltim)>1.e-12_wp.or. &
+        abs(work%step%dx_dt%WATR_1-(x1(1)-x0(1))/interval)>1.e-12_wp.or. &
+        abs(work%step%dx_dt%WATR_2-(x1(2)-x0(2))/interval)>1.e-12_wp.or. &
         work%adj%df_dS(1)%QPERC_12/=8._wp) then
       print *, 'FAIL: ',label,trim(message),ierr,NUM_FUNCS,NUM_JACOBIAN,MAXNUM_ITERNS,x1,r
       error stop 1
@@ -194,13 +215,13 @@ contains
     real(wp), intent(out) :: r(:)
     real(wp) :: d
     d=.4_wp*x(1)*(2._wp-x(2)/100._wp)
-    r=x-x0-deltim*[10._wp-d,d-.1_wp*x(2)]
+    r=x-x0-interval*[10._wp-d,d-.1_wp*x(2)]
   end subroutine
 
   subroutine exchange_residual(x,r)
     real(wp), intent(in) :: x(:)
     real(wp), intent(out) :: r(:)
-    r=x-x3old-deltim*([.5_wp*(x(2)-x(1)),.5_wp*(x(1)+x(3)-2._wp*x(2)), &
+    r=x-x3old-interval*([.5_wp*(x(2)-x(1)),.5_wp*(x(1)+x(3)-2._wp*x(2)), &
                       .5_wp*(x(2)-x(3))]-.1_wp*x)
   end subroutine
 
@@ -208,7 +229,7 @@ contains
     integer, intent(in) :: which,nf,nj,ni
     character(len=*), intent(in) :: reason,label
     call initialize(which)
-    call implicit_solve(work,solver,x0,x1,nState,ierr,message)
+    call implicit_solve(work,solver,interval,x0,x1,nState,ierr,message)
     if (ierr == 0 .or. index(message,reason)==0 .or. NUMSUB_NOCONV/=1 .or. &
         NUMSUB_ACCEPT/=0 .or. NUMSUB_REJECT/=0 .or. NUM_FUNCS/=nf .or. NUM_JACOBIAN/=nj .or. &
         MAXNUM_ITERNS/=ni .or. NUM_FUNCS/=rhs_calls .or. NUM_JACOBIAN/=jac_calls .or. &
