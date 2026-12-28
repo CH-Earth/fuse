@@ -13,6 +13,7 @@ include(CTest)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "FUSE build type" FORCE)
 endif()
+option(FUSE_SUNDIALS "Build the bundled CVODES interface and IDA smoke test" OFF)
 option(FUSE_MPI "Build the experimental MPI driver" OFF)
 
 # =============================================================================
@@ -35,6 +36,10 @@ function(add_tomlf)
   endif()
 endfunction()
 add_tomlf()
+
+if(FUSE_SUNDIALS)
+  include(cmake/FuseSundials.cmake)
+endif()
 
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
@@ -266,7 +271,9 @@ set(SCE_SOURCE src/sce/sce_16plus.f)
 # 4. Build the common static library and the FUSE driver
 # =============================================================================
 
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/bin")
+if(NOT CMAKE_RUNTIME_OUTPUT_DIRECTORY)
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/bin")
+endif()
 set(FUSE_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules")
 
 # Keep the program entry point out of the archive. Each production source
@@ -281,6 +288,11 @@ target_link_libraries(fuse_core PUBLIC
   toml-f::toml-f
   "${NETCDF_FORTRAN_LIBRARY}"
   "${NETCDF_C_LIBRARY}")
+
+if(FUSE_SUNDIALS)
+  target_sources(fuse_core PRIVATE src/physics/cvodes_solver.f90)
+  target_link_libraries(fuse_core PUBLIC sundials_fcvodes_mod_static sundials_cvodes_static)
+endif()
 
 add_executable(fuse ${FUSE_DRIVER})
 set_target_properties(fuse PROPERTIES SUFFIX ".exe")

@@ -19,10 +19,10 @@ jsonlite. The build never downloads dependencies.
 
 If needed, install R packages from R with `install.packages(c("ncdf4","jsonlite"))`.
 Configure from the repository root. Leave build/ for the tracked Makefile.
-Only the two direct submodules are needed.
+The default build needs only toml-f and mizuRoute.
 
 ```bash
-git submodule update --init
+git submodule update --init -- external/toml-f external/mizuRoute
 cmake -S . -B cmake-build -DCMAKE_BUILD_TYPE=Release
 cmake --build cmake-build --parallel 4
 bin/fuse.exe --version
@@ -39,6 +39,43 @@ with `-DCMAKE_Fortran_COMPILER=/path/to/gfortran`. Set
 `NETCDF_C_LIBRARY` with absolute paths to the include directory and libraries.
 pkg-config supplies optional hints. Static-only NetCDF stacks may need extra
 transitive libraries and have not been validated.
+
+## Optional SUNDIALS infrastructure
+
+The default is `FUSE_SUNDIALS=OFF`. With ON, CMake builds the pinned
+SUNDIALS v7.4.0 submodule using a C compiler and the FUSE Fortran compiler.
+No system SUNDIALS installation is needed. On macOS the Command Line Tools
+provide the C compiler. Git downloads the submodule once. CMake uses local
+sources. Use separate build directories and absolute runtime paths to keep
+both sets of executables available without replacing `bin/fuse.exe`.
+
+```bash
+git submodule update --init -- external/toml-f external/mizuRoute external/sundials
+for mode in OFF ON; do
+  b="$PWD/cmake-build-wb3b3c-$mode"
+  cmake -S . -B "$b" -DCMAKE_BUILD_TYPE=Release -DFUSE_SUNDIALS="$mode" \
+    -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$b/bin" || break
+  cmake --build "$b" --parallel 4 || break
+  ctest --test-dir "$b" --output-on-failure || break
+done
+```
+
+The enabled build adds `cvodes_unit` and `ida_smoke` under the
+`sundials` label. The CVODES test deliberately fails a callback and
+verifies recovery. Verbose output can include an expected CVODES error
+during this check. The IDA test is a separate executable. FUSE continues
+to use its existing model solvers. No new runtime setting is available yet.
+
+`integrate_cvodes` runs a serial BDF solve with a dense numerical Jacobian.
+Provide one C-interoperable data pointer per interval, with each target
+alive throughout the call. State and quadrature callbacks use the same
+pointer. Tolerances are scalar, with a shared relative tolerance and
+distinct absolute tolerances. Each interval ends at a stop time. The next
+interval starts with the previous endpoint, a reset history and zero
+quadrature. The caller receives one column of states and integrated fluxes
+per interval only after the whole call succeeds. A nonzero flag leaves both
+output arrays unchanged. The context and solver resources are local to the
+call. Sensitivities and FUSE soil callbacks are deferred.
 
 ## Other configurations
 
@@ -118,7 +155,7 @@ checkout. Do not run Make and CMake in the same output directory.
 
 ### Executable location
 
-All serial CMake build configurations write the executable to
+By default, serial CMake builds write the executable to
 `bin/fuse.exe`. Intermediate compilation files remain in their
 respective CMake build directories. Native unit-test executables are in
 `bin/tests/` (for example, `bin/tests/solver_diagnostics_unit`).

@@ -15,7 +15,7 @@ function(fuse_add_unit_test name)
   add_executable(${name} test/regression/${name}.f90 ${UNIT_UNPARSED_ARGUMENTS})
   target_link_libraries(${name} PRIVATE fuse_core)
   set_target_properties(${name} PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/bin/tests"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/tests"
     Fortran_MODULE_DIRECTORY "${module_dir}")
   # Search test modules before the public production module directory.
   target_include_directories(${name} BEFORE PRIVATE "${module_dir}")
@@ -65,6 +65,18 @@ fuse_add_unit_test(constitutive_boundary_unit
 # reference. Its test controls are visible only in this target's module path.
 fuse_add_unit_test(solver_diagnostics_unit test/regression/solver_diagnostics_rhs.f90)
 fuse_add_unit_test(zero_storage_unit)
+
+if(FUSE_SUNDIALS)
+  # Keep the two solver families in separate programs.
+  add_executable(ida_smoke test/regression/ida_smoke.f90)
+  set_target_properties(ida_smoke PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/tests"
+    Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/ida-test-modules")
+  target_link_libraries(ida_smoke PRIVATE sundials_fida_mod_static sundials_ida_static)
+  add_test(NAME ida_smoke COMMAND ida_smoke)
+  fuse_add_unit_test(cvodes_unit)
+  set_tests_properties(ida_smoke cvodes_unit PROPERTIES LABELS "smoke;sundials" TIMEOUT 60)
+endif()
 
 # The final target depends transitively on all preceding native tests.
 add_custom_target(fuse_unit_tests)
