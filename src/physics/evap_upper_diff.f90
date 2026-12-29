@@ -22,7 +22,7 @@ contains
   USE work_types, only: fuse_work                       ! fuse work type
   USE model_defn                                        ! model definition structure
   USE model_defnames                                    ! model definition names
-  use smoothers, only : smooth_fraction, evap_eps      ! normalized softplus fraction and width
+  use smoothers, only : smooth_fraction, evap_eps      ! normalized KK fraction and radicand
   IMPLICIT NONE
   ! input-output
   type(fuse_work), intent(inout)         :: fuseStruct  ! fuse work structure

@@ -648,12 +648,14 @@ the boundary test completion marker to catch an early bare STOP.
 For upper-layer evaporation, let z = U/C_T, where C_T is the tension
 capacity (FRACTEN*MAXWATR_1 for the single-state upper layer), and A is
 the maximum evaporation rate (PET for the supported sequential scheme).
-Define S(y) = tau*log(1 + exp(y/tau)), tau = eps/log(2), and
+Use the Kavetski--Kuczera square-root maximum K from potential snowmelt.
+For dimensionless storage, eps is dimensionless and lies under the square root.
 
 ```text
-M(z) = (S(1) - S(1-z))/S(1)
+K(y) = (y + sqrt(y^2 + eps))/2
+M(z) = 1 - K(1-z)/K(1)
 E = A*M(z)
-dM/dz = sigmoid((1-z)/tau)/S(1)
+dM/dz = K(1-z)/(K(1)*sqrt((1-z)^2 + eps))
 dE/dU = A*(dM/dz)/C_T
 dE/dC_T = -z*dE/dU
 dE/dMAXWATR_1 = FRACTEN*dE/dC_T
@@ -661,21 +663,17 @@ dE/dFRACTEN = MAXWATR_1*dE/dC_T
 dE/dA = M(z)
 ```
 
-The normalized exponential soft minimum is smooth jointly in nonnegative
-storage and positive capacities and width. M(0) = 0 exactly,
-0 <= M(z) <= min(z,1), and M approaches 1 above field capacity.
-Its saturation transition is dimensionless, with M(1) = 1-eps/S(1).
-The trial width `evap_eps = 1e-3` gives a field-capacity deficit of about
-0.1% of maximum ET. It is independent of `power_eps`; both widths use the
-same softplus convention, eps = tau*log(2). The implementation evaluates
-the softplus difference without subtracting nearly equal storage depths
-at dry storage and uses bounded exponential arguments. No hard zero
-clamp or separate flux derivative is needed. The legacy `sfrac` and
-`dsfrac` functions are unchanged. Original FUSE, numerical integration,
-storage correction, and the differentiable model allowlist are unchanged.
+The normalized KK law gives M(0) = 0 and 0 <= M(z) <= min(z,1).
+At field capacity M(1) = 1 - sqrt(eps)/(2*K(1)). Setting evap_eps = 4e-6
+retains the previous deficit of approximately 0.1% of potential ET.
+The transition has algebraic tails. The rationalized expression
+M(z) = 2*z/(z + sqrt(1+eps) + sqrt((1-z)^2+eps)) preserves tiny positive
+fluxes without a dry clamp. The optional derivative is with respect to
+the radicand parameter eps. The separate power-law regularization, the
+rain--snow phase function and the exact snow availability cap are unchanged.
 
 `smooth_fraction_unit` verifies bounds, monotonicity, exact dry value,
-the field-capacity value, and state/width partials using five widths
+the field-capacity value, and state and eps partials using five eps values
 (1e-6 through 0.1), with inward finite differences at zero. The production
 boundary test checks upper ET and its state derivative across the existing
 state grid, and verifies the above storage, capacity, tension fraction and PET

@@ -557,22 +557,20 @@ contains
   subroutine reference_fraction(z,value,slope)
     real(wp), intent(in) :: z
     real(wp), intent(out) :: value,slope
-    real(wp) :: tau,a,m,l,l0
-    ! Independent scaled log-sum-exp expression.
-    tau=evap_eps/log(2._wp)
-    a=(1._wp-z)/tau
-    m=max(a,0._wp)
-    l=m+log(exp(a-m)+exp(-m))
-    l0=1._wp/tau+log(1._wp+exp(-1._wp/tau))
-    value=1._wp-l/l0
-    slope=exp(a-l)/(tau*l0)
+    real(wp) :: d,r,scale
+    ! Direct KK expression, independent of the rationalized production form.
+    d=1._wp-z
+    r=sqrt(d*d+evap_eps)
+    scale=1._wp+sqrt(1._wp+evap_eps)
+    value=1._wp-(d+r)/scale
+    slope=(1._wp+d/r)/scale
   end subroutine reference_fraction
 
   subroutine diff_evap_partials()
     ! Production storage and parameter partials, the latter at fixed physical storage. Recompute
     ! MAXTENS_1 = FRACTEN*MAXWATR_1 for each parameter perturbation.
     real(wp), parameter :: h=1.e-6_wp, pet=4._wp
-    real(wp), parameter :: points(*)=[0._wp,1.e-10_wp,.5_wp,1._wp-evap_eps,1._wp,1._wp+evap_eps,2._wp]
+    real(wp), parameter :: points(*)=[0._wp,1.e-10_wp,.5_wp,1._wp-sqrt(evap_eps),1._wp,1._wp+sqrt(evap_eps),2._wp]
     real(wp) :: x(2),c,r,ct,z,v,dz,qp,qm,dc,dr,du,u,q0,step
     integer :: i
     associate(pa=>work%par%param_adjust,pd=>work%par%param_derive,q=>work%step%flux)
