@@ -94,15 +94,15 @@ draw <- function(){
   block(32,204,142,253,80,'74 67 144 41 213 56','202 101 175 149 142 173')
   block(142,253,252,294,60,'175 169 202 121 213 76/256 76 306 88 336 103','327 147 296 208 252 234')
   block(252,294,362,331,39,'296 229 327 168 336 124/367 132 400 144 424 165','412 209 388 258 362 292')
-  label(84,189,expression(italic(S)[italic(n)*","*italic(i)]),32)
+  label(84,189,expression(italic(S)[plain(n)*","*italic(i)]),32)
   flux(133,12,133,92)
-  label(168,28,expression(italic(f)[italic(i)]*italic(p)[italic(i)]),28,blue)
+  label(174,28,expression(italic(q)[plain(sf)*","*italic(i)]),28,blue)
   flux(175,209,175,263)
   label(202,233,expression(italic(m)[italic(i)]),25,blue)
   flux(478,122,478,265)
-  label(478,94,expression((1-italic(f)[italic(i)])*italic(p)[italic(i)]),27,blue)
+  label(478,94,expression(italic(q)[plain(rf)*","*italic(i)]),28,blue)
   flux(385,313,385,394)
-  label(321,361,expression(italic(p)[eff]-italic(q)[italic(sx)]),25,blue)
+  label(321,361,expression(italic(p)[eff]-italic(q)[plain(sx)]),25,blue)
   flux(439,415,439,336)
   label(463,363,expression(italic(e)[1]),26,blue)
   label(97,278,expression(italic(S)[1]),33)
@@ -111,10 +111,10 @@ draw <- function(){
   label(177,398,expression(italic(q)[12]),28,blue)
   path('462 277/523 300 521 352 578 382/612 400 630 425 657 433',s=blue,w=3.4)
   flux(656,433,688,441)
-  label(675,392,expression(italic(q)[italic(sx)]),31,blue)
+  label(675,392,expression(italic(q)[plain(sx)]),31,blue)
   path('335 430/444 454 523 470 657 458',s=blue,w=3.4)
   flux(656,458,688,456)
-  label(615,486,expression(italic(q)[italic(b)]),32,blue)
+  label(615,486,expression(italic(q)[plain(b)]),32,blue)
   dx <- 1131
   dy <- 57
   label(157,182,'Unit hydrograph routing',25,routing,bold=TRUE)
@@ -124,8 +124,8 @@ draw <- function(){
   for(d in branches) path(d,s='#38857e',w=3.5,ls="32")
   path('24 421/115 433 118 394 187 417/253 439 266 410 324 419',s=routing,w=5,ls="32")
   flux(324,419,374,419,routing)
-  label(350,387,expression(italic(q)[italic(r)]),34,routing)
-  label(144,457,expression(italic(Z)[italic(r)]),33,routing)
+  label(350,387,expression(italic(q)[plain(r)]),34,routing)
+  label(144,457,expression(italic(Z)[plain(r)]),33,routing)
   dx <- dy <- 0
   path('420 22/420 628',s='#b6c8cb',w=1.6)
   balance <- function(y,title,state,rhs,col){
@@ -133,15 +133,15 @@ draw <- function(){
     label(110,y+61,bquote(frac(d*.(state),d*italic(t))),24,ink,"right")
     label(118,y+62,bquote({}==.(rhs)),25,ink,"left")
   }
-  balance(42,"Snow in elevation band i",quote(italic(S)[italic(n)*","*italic(i)]),
-          quote(italic(f)[italic(i)]*italic(p)[italic(i)]-italic(m)[italic(i)]),snow_heading)
+  balance(42,"Snow in elevation band i",quote(italic(S)[plain(n)*","*italic(i)]),
+          quote(italic(f)[plain(snow)*","*italic(i)]*italic(p)[italic(i)]-italic(m)[italic(i)]),snow_heading)
   label(23,168,'Rainfall and snowmelt',22,snow_heading,"left",TRUE)
-  label(19,224,expression(italic(p)[eff]==sum(plain("\u03c9")[italic(i)]*group("[",(1-italic(f)[italic(i)])*italic(p)[italic(i)]+italic(m)[italic(i)],"]"),italic(i))),24,ink,"left")
+  label(19,229,expression(italic(p)[eff]==sum(plain("\u03c9")[italic(i)]*group("[",(1-italic(f)[plain(snow)*","*italic(i)])*italic(p)[italic(i)]+italic(m)[italic(i)],"]"),italic(i)==1,italic(N)[italic(b)])),23,ink,"left")
   balance(292,"Upper soil",quote(italic(S)[1]),
-          quote((italic(p)[eff]-italic(q)[italic(sx)])-italic(e)[1]-italic(q)[12]),'#86501d')
-  balance(420,"Lower soil",quote(italic(S)[2]),quote(italic(q)[12]-italic(q)[italic(b)]),sea)
-  balance(540,"Runoff routing",quote(italic(Z)[italic(r)]),
-          quote(italic(q)[italic(sx)]+italic(q)[italic(b)]-italic(q)[italic(r)]),routing)
+          quote((italic(p)[eff]-italic(q)[plain(sx)])-italic(e)[1]-italic(q)[12]),'#86501d')
+  balance(420,"Lower soil",quote(italic(S)[2]),quote(italic(q)[12]-italic(q)[plain(b)]),sea)
+  balance(540,"Runoff routing",quote(italic(Z)[plain(r)]),
+          quote(italic(q)[plain(sx)]+italic(q)[plain(b)]-italic(q)[plain(r)]),routing)
 }
 
 render_figure <- function(ext) {
