@@ -122,3 +122,9 @@ if(RSCRIPT)
 else()
   message(WARNING "Rscript missing. Only the version and native unit tests are available.")
 endif()
+
+# RT1 is run explicitly by the routing stress suite, outside ordinary CTest.
+add_executable(routing_stress EXCLUDE_FROM_ALL test/stress/routing_stress.f90)
+target_link_libraries(routing_stress PRIVATE fuse_core)
+set_target_properties(routing_stress PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/rt-bin")
