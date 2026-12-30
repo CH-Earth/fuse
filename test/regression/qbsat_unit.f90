@@ -1,6 +1,7 @@
 program qbsat_unit
   use nrtype, only: wp
-  use model_defn, only: smodl
+  use model_defn, only: smodl, amodl, ndec
+  use model_defnames, only: iopt_topmodel_q, iopt_direct_qbs, iopt_unlimpow_2, desc_int2str
   use model_numerix, only: solution_method, temporal_error_control
   use multiparam, only: mparam, dparam, lparam, numpar
   use multistate, only: tstate
@@ -20,6 +21,11 @@ program qbsat_unit
   character(16) :: old_names(size(lparam))
 
   call uniquemodl(nmod)
+  if (ndec/=11 .or. nmod/=6336) error stop 'model catalogue size'
+  if (any(amodl(:4992)%iqbsat/=iopt_topmodel_q)) error stop 'original model indices'
+  if (any(amodl(4993:nmod)%iqbsat/=iopt_direct_qbs)) error stop 'direct indices'
+  if (any(amodl(4993:nmod)%iarch2/=iopt_unlimpow_2)) error stop 'direct architecture'
+  if (desc_int2str(iopt_topmodel_q)/='topmodel_q' .or. desc_int2str(iopt_direct_qbs)/='direct_qbs') error stop 'names'
   solution_method=1
   temporal_error_control=1
   mparam%maxwatr_1=200._wp
@@ -32,7 +38,7 @@ program qbsat_unit
   mparam%loglamb=7._wp
   mparam%tishape=2._wp
   do mode=1,size(modes)
-    call configure('')
+    call configure('topmodel_q')
     nold=numpar
     old_names=lparam%parname
     name=smodl%mname
@@ -40,18 +46,17 @@ program qbsat_unit
     original=dparam%qbsat
     if (.not.(original > 0 .and. original < mparam%baserte)) error stop 'default rate'
     call near(original,3._wp*0.05_wp/dparam%powlamb**2)
-    call configure('topmodel')
-    call check_default()
-    call configure('direct','tmdl_param')
+    if (id>4992 .or. index(name,'_QBSAT-1')==0) error stop 'original model name'
+    call configure('direct_qbs','tmdl_param')
     if (count(lparam%parname=='LOGLAMB')/=1 .or. count(lparam%parname=='TISHAPE')/=1) error stop 'runoff parameters'
     if (.not.(dparam%powlamb>0)) error stop 'runoff index'
     call near(dparam%qbsat,3._wp)
 
     mparam%tishape=0._wp ! triggers division by zero if the unused index is computed
-    call configure('direct')
+    call configure('direct_qbs')
     if (numpar/=nold-2 .or. any(lparam%parname=='LOGLAMB') .or. any(lparam%parname=='TISHAPE')) error stop 'direct list'
     if (count(lparam%parname=='BASERTE')/=1 .or. count(lparam%parname=='QB_POWR')/=1) error stop 'power law'
-    if (smodl%modix/=id .or. index(smodl%mname,'_QBSAT-direct')==0) error stop 'direct name'
+    if (smodl%modix<=4992 .or. index(smodl%mname,'_QBSAT-2')==0) error stop 'direct name'
     call near(dparam%powlamb,0._wp)
     call near(dparam%maxpow,0._wp)
     call near(work%par%param_derive%qbsat,3._wp)
@@ -73,15 +78,17 @@ program qbsat_unit
       direct_flux=work%step%flux%qbase_2
       mparam%baserte=3._wp
       mparam%tishape=2._wp
-      call configure('')
+      call configure('topmodel_q')
       call check_default()
       work%par%param_adjust=mparam
       call q_baseflow_diff(work,.false.)
       if (work%step%flux%qbase_2/=direct_flux .or. direct_flux<=original) error stop 'reference conversion'
     end block
-    call configure('unknown',reject=.true.)
-    call configure('direct',arch='unlimfrc_2',reject=.true.)
-    call configure('direct',duplicate=.true.,reject=.true.)
+    call configure('',reject=.true.)
+    call configure('bad_choice',reject=.true.)
+    call configure('direct_qbs',arch='unlimfrc_2',reject=.true.)
+    call configure('direct_qbs',duplicate=.true.,reject=.true.)
+    call configure('direct_qbs',repeat_key=.true.,reject=.true.)
     print *, 'Verified ',trim(modes(mode))
   end do
   print '(a)', 'PASS: QBSAT default, TOPMODEL, direct, both flux paths, runoff, reset and invalid decisions'
@@ -94,14 +101,14 @@ contains
     end if
   end subroutine
   subroutine check_default()
-    if (smodl%direct_qbsat .or. smodl%mname/=name .or. smodl%modix/=id) error stop 'default selection'
+    if (smodl%iqbsat/=iopt_topmodel_q .or. smodl%mname/=name .or. smodl%modix/=id) error stop 'default selection'
     if (numpar/=nold .or. any(lparam%parname/=old_names)) error stop 'default parameters'
     if (dparam%qbsat/=original) error stop 'default changed'
   end subroutine
-  subroutine configure(choice,runoff,arch,reject,duplicate)
+  subroutine configure(choice,runoff,arch,reject,duplicate,repeat_key)
     character(*),intent(in) :: choice
     character(*),optional,intent(in) :: runoff,arch
-    logical,optional,intent(in) :: reject,duplicate
+    logical,optional,intent(in) :: reject,duplicate,repeat_key
     character(10) :: lower,surface
     character(512) :: message
     integer :: u,err
@@ -111,9 +118,14 @@ contains
     if (present(arch)) lower=arch
     open(newunit=u,file='decisions.txt',status='replace')
     write(u,'(a)') '(a10,1x,a5)','additive_e RFERR','onestate_1 ARCH1',lower//' ARCH2',surface//' QSURF', &
-      'perc_w2sat QPERC','sequential ESOIL','intflwnone QINTF','rout_gamma Q_TDH','no_snowmod SNOWM','no_intrcep INTRC'
+      'perc_w2sat QPERC','sequential ESOIL','intflwnone QINTF','rout_gamma Q_TDH','no_snowmod SNOWM'
+    if (present(repeat_key)) then
+      write(u,'(a)') 'topmodel_q QBSAT'
+    else
+      write(u,'(a)') 'no_intrcep INTRC'
+    end if
     if (choice/='') write(u,'(a)') choice//' QBSAT ! reference rate'
-    if (present(duplicate)) write(u,'(a)') 'topmodel QBSAT'
+    if (present(duplicate)) write(u,'(a)') 'topmodel_q QBSAT'
     write(u,'(a)') '0 ! full model name'
     close(u)
     call selectmodl(physics_mode=trim(modes(mode)),err=err,message=message)
@@ -125,6 +137,7 @@ contains
       print *,trim(message)
       error stop 'selection failed'
     end if
+    if (amodl(smodl%modix)%iqbsat/=smodl%iqbsat) error stop 'model index mismatch'
     call assign_par()
     call par_derive(work%par)
   end subroutine

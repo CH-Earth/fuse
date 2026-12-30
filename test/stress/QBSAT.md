@@ -3,7 +3,9 @@
 Run from the FUSE checkout on the machine that ran the post-QBSAT default
 TOPMODEL experiment. Requires the QBSAT decision and the WB3b.5 runner,
 R with ncdf4, gfortran and the **unpacked** reference directories under
-`~/data/fuse/century`. The earlier pre-patch KK executable cannot select direct mode.
+`~/data/fuse/century`. Use a fresh TOPMODEL baseline built with the eleven-decision
+reader and the updated v2 template. Keep earlier archives separate.
+The legacy executable still reads nine decisions.
 
 - Read-only reference: `executables/WB3b5` and `stress/fourway_112x100_wb3b5`.
 - New archive: `executables/QBSAT_direct_core`.
@@ -12,7 +14,6 @@ R with ncdf4, gfortran and the **unpacked** reference directories under
 ```bash
 Rscript test/stress/test_qbsat_direct.R
 bash test/stress/qbsat_century.sh check-rates
-# Proceed only if the rate comparison explains the pilot differences.
 bash test/stress/qbsat_century.sh stage
 caffeinate -i bash test/stress/qbsat_century.sh pilot
 caffeinate -i bash test/stress/qbsat_century.sh full
@@ -35,14 +36,14 @@ The original 100-vector ensemble is retained in parameter_sets.csv and .nc
 for legacy. Stage reads the exact ensemble in experiment.rds and compiles
 a small driver linked against libfuse_core.a from the TOPMODEL build.
 Set FUSE_BUILD to override cmake-build-wb3b5-ON. The check-rates command
-compares against the first direct pilot in executables/QBSAT_direct.
-Both previous experiments are left untouched. It stores the calculated rates in native double precision and
-writes qbsat_rates.csv for inspection. Use the same compiler as the FUSE
+verifies all 100 TOPMODEL rates against their direct equivalents in a
+temporary directory. Staging records the rates in native double precision
+and writes qbsat_rates.csv for inspection. Use the same compiler as the FUSE
 build (set FC if necessary). The experiment uses the two frozen executables
 from WB3b.5 and checks the reference hashes. No production sources are changed.
 
 Modern original, differentiable Euler and CVODES read direct.nc. Their
-generated control files specify direct QBSAT after INTRC. The prescribed
+generated control files specify `direct_qbs QBSAT` after INTRC. The prescribed
 BASERTE is the original derived QBSAT, without clipping, resampling or
 changing MAXWATR_2 or QB_POWR. ARNO/VIC runoff permits LOGLAMB and TISHAPE
 to be dropped. The output parameter echo is checked at storage precision

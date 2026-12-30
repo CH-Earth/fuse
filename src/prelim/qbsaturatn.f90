@@ -28,7 +28,7 @@ SELECT CASE(SMODL%iARCH2)
   DPARAM%QBSAT = MPARAM%QB_PRMS * MPARAM%MAXWATR_2
  ! --------------------------------------------------------------------------------------
  CASE(iopt_unlimpow_2) ! topmodel power-law transmissivity profile
-  IF (SMODL%direct_qbsat) THEN
+  IF (SMODL%iQBSAT == iopt_direct_qbs) THEN
     DPARAM%QBSAT = MPARAM%BASERTE  ! rate at WATR_2 = MAXWATR_2 (mm/day)
   ELSE
     ! This is a bit tricky.  The capacity of the aquifer is m*n, where m is a scaling

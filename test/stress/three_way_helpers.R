@@ -5,7 +5,7 @@ three_comparisons <- list(c("modern","legacy"), c("differentiable","modern"),
                           c("differentiable","legacy"))
 three_decisions <- c("multiplc_e","onestate_1","unlimpow_2","arno_x_vic",
                      "perc_w2sat","sequential","intflwnone","rout_gamma",
-                     "temp_index","no_intrcep")
+                     "temp_index","no_intrcep","topmodel_q")
 # assign_par order, including the topographic-index parameters for unlimpow_2.
 three_parameters <- c("RFERR_MLT","MBASE","MFMAX","MFMIN","PXTEMP","OPG","LAPSE",
                       "FRACTEN","MAXWATR_1","MAXWATR_2","BASERTE","LOGLAMB","TISHAPE",

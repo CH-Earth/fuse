@@ -18,6 +18,7 @@ MODULE model_defn
  implicit none
  private
 
+ public :: LIST_QBSAT
  public :: NDEC, TDH_MAX, NSTATE, N_FLUX
  public :: LIST_RFERR, LIST_ARCH1, LIST_ARCH2, LIST_QSURF, LIST_QPERC, LIST_ESOIL, LIST_QINTF, LIST_Q_TDH, LIST_SNOWM, LIST_INTRC
  public :: FNAME_PREFIX, FNAME_TEMPRY, FNAME_ASCII
@@ -25,7 +26,7 @@ MODULE model_defn
  public :: AMODL, SMODL, CSTATE, C_FLUX
 
  ! list of combinations in each model component
- INTEGER, PARAMETER :: NDEC = 10                          ! number of model decisions
+ INTEGER, PARAMETER :: NDEC = 11                          ! number of model decisions
  TYPE(DESC), DIMENSION(2)              :: LIST_RFERR      ! rainfall error
  TYPE(DESC), DIMENSION(3)              :: LIST_ARCH1      ! upper-layer architecture
  TYPE(DESC), DIMENSION(4)              :: LIST_ARCH2      ! lower-layer architecture
@@ -36,6 +37,7 @@ MODULE model_defn
  TYPE(DESC), DIMENSION(2)              :: LIST_Q_TDH      ! time delay in runoff
  TYPE(DESC), DIMENSION(2)              :: LIST_SNOWM      ! snow model
  TYPE(DESC), DIMENSION(2)              :: LIST_INTRC      ! interception
+ TYPE(DESC), DIMENSION(2)              :: LIST_QBSAT      ! reference baseflow
  
  ! max steps in routing function
  INTEGER(I4B),PARAMETER                :: TDH_MAX = 500._WP ! Maximum routing delay horizon (days).
@@ -48,7 +50,10 @@ MODULE model_defn
  CHARACTER(LEN=256)                    :: FNAME_PREFIX    ! prefix for desired output files
  CHARACTER(LEN=256)                    :: FNAME_TEMPRY    ! prefix for temporary output files
  CHARACTER(LEN=256)                    :: FNAME_ASCII     ! ASCII output filename
- TYPE(UMODEL),DIMENSION(5000)          :: AMODL           ! (model definition -- all)
+ ! Upper bound before excluding incompatible decisions.
+ integer, parameter :: max_models = size(LIST_RFERR)*size(LIST_ARCH1)*size(LIST_ARCH2)*size(LIST_QSURF)* &
+   size(LIST_QPERC)*size(LIST_ESOIL)*size(LIST_QINTF)*size(LIST_Q_TDH)*size(LIST_SNOWM)*size(LIST_INTRC)*size(LIST_QBSAT)
+ TYPE(UMODEL),DIMENSION(max_models)    :: AMODL           ! (model definition -- all)
  TYPE(UMODEL)                          :: SMODL           ! (model definition -- single model)
  TYPE(SNAMES),DIMENSION(8)             :: CSTATE          ! (list of model states for SMODL)
  TYPE(FNAMES),DIMENSION(50)            :: C_FLUX          ! (list of model fluxes for SMODL)

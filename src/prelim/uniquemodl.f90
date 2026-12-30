@@ -41,6 +41,7 @@ contains
   INTEGER(I4B)                           :: ISW_Q_TDH   ! loop thru time delay options
   INTEGER(I4B)                           :: ISW_SNOWM   ! loop thru snow model options
   INTEGER(I4B)                           :: ISW_INTRC   ! loop thru interception options
+  INTEGER(I4B)                           :: ISW_QBSAT   ! reference baseflow
   ! Start procedure here
   !err=0; message="UNIQUEMODL/ok"
   ! ---------------------------------------------------------------------------------------
@@ -81,6 +82,8 @@ contains
   ! interception
   LIST_INTRC(1)%MCOMPONENT = 'no_intrcep' ! no interception store
   LIST_INTRC(2)%MCOMPONENT = 'gr5h_intrc' ! gr5h interception store
+  LIST_QBSAT(1)%MCOMPONENT = 'topmodel_q' ! original calculation
+  LIST_QBSAT(2)%MCOMPONENT = 'direct_qbs' ! BASERTE at MAXWATR_2
   ! ---------------------------------------------------------------------------------------
   ! (2) LOOP THROUGH MODEL COMPONENTS AND DEFINE A SET OF UNIQUE MODELS
   ! ---------------------------------------------------------------------------------------
@@ -94,6 +97,8 @@ contains
   ! g) define interflow method
   ! h) define time delay in runoff
   ICOUNT = 0 ! initialize counter
+ ! Keep the historical model indices by enumerating direct rates last.
+ DO ISW_QBSAT=1,SIZE(LIST_QBSAT)
   ! loop through interception options
   DO ISW_INTRC = 1, SIZE(LIST_INTRC)
    ! loop through snow model options
@@ -110,6 +115,8 @@ contains
         DO ISW_QSURF=1,SIZE(LIST_QSURF)
          ! (loop through lower-layer architecture options)
          DO ISW_ARCH2=1,SIZE(LIST_ARCH2)
+          IF (LIST_QBSAT(ISW_QBSAT)%MCOMPONENT == 'direct_qbs' .AND. &
+              LIST_ARCH2(ISW_ARCH2)%MCOMPONENT /= 'unlimpow_2') CYCLE
           ! (loop through upper-layer architecture options)
           DO ISW_ARCH1=1,SIZE(LIST_ARCH1)
            ! (loop through rainfall error options)
@@ -132,6 +139,7 @@ contains
              AMODL(ICOUNT)%iQINTF = desc_str2int(LIST_QINTF(ISW_QINTF)%MCOMPONENT)
              AMODL(ICOUNT)%iQ_TDH = desc_str2int(LIST_Q_TDH(ISW_Q_TDH)%MCOMPONENT)
              AMODL(ICOUNT)%iSNOWM = desc_str2int(LIST_SNOWM(ISW_SNOWM)%MCOMPONENT)
+             AMODL(ICOUNT)%iQBSAT = desc_str2int(LIST_QBSAT(ISW_QBSAT)%MCOMPONENT)
              AMODL(ICOUNT)%iINTRC = desc_str2int(LIST_INTRC(ISW_INTRC)%MCOMPONENT)
              !write(*,'(i3,1x,7(a10,1x))') icount, amodl(icount)
             ELSE
@@ -149,6 +157,7 @@ contains
     END DO  ! Q_TDH
    END DO ! SNOWM
   END DO ! INTRC
+ END DO ! QBSAT
   ! ---------------------------------------------------------------------------------------
   NMOD = ICOUNT
   !pause

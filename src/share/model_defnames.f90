@@ -29,7 +29,9 @@ integer(I4B), parameter ::  iopt_additive_e = 1001, &
                             iopt_no_snowmod = 8501, &
                             iopt_temp_index = 8502, &
                             iopt_no_intrcep = 8601, &
-                            iopt_gr5h_intrc = 8602
+                            iopt_gr5h_intrc = 8602, &
+                            iopt_topmodel_q = 8701, &
+                            iopt_direct_qbs = 8702
 ! ---
 integer(I4B), parameter ::  iopt_TENS1A = 9001, &
                             iopt_TENS1B = 9002, &
@@ -83,6 +85,8 @@ case("no_snowmod"); res = iopt_no_snowmod
 case("temp_index"); res = iopt_temp_index
 case("no_intrcep"); res = iopt_no_intrcep
 case("gr5h_intrc"); res = iopt_gr5h_intrc
+case("topmodel_q"); res = iopt_topmodel_q
+case("direct_qbs"); res = iopt_direct_qbs
 case("TENS1B");  res = iopt_TENS1B
 case("TENS_1");  res = iopt_TENS_1
 case("FREE_1");  res = iopt_FREE_1
@@ -137,6 +141,8 @@ case(iopt_no_snowmod); res = "no_snowmod"
 case(iopt_temp_index); res = "temp_index"
 case(iopt_no_intrcep); res = "no_intrcep"
 case(iopt_gr5h_intrc); res = "gr5h_intrc"
+case(iopt_topmodel_q); res = "topmodel_q"
+case(iopt_direct_qbs); res = "direct_qbs"
 case default;      res = "UNDFND"
 endselect
 ! End procedure here

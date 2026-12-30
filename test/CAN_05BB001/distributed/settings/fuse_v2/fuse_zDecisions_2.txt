@@ -9,6 +9,7 @@ intflwnone QINTF     ! (7) interflow
 rout_gamma Q_TDH     ! (8) time delay in runoff
 temp_index SNOWM     ! (9) snow model
 no_intrcep INTRC     ! (10) interception
+topmodel_q QBSAT     ! (11) reference baseflow for unlimpow_2
 0                    ! naming convention for model (0=full, 1=index + numrx)
 ---------------------------------------------------------------------------
 ---------------------------------------------------------------------------
@@ -58,4 +59,8 @@ no_snowmod      ! no snow model
 (10) interception
 no_intrcep      ! no interception store
 gr5h_intrc      ! gr5h interception store
+---------------------------------------------------------------------------
+(11) reference baseflow
+topmodel_q      ! TOPMODEL for unlimpow_2, unchanged for other architectures
+direct_qbs      ! BASERTE at MAXWATR_2 (unlimpow_2 only)
 ---------------------------------------------------------------------------

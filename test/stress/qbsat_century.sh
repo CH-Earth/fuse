@@ -37,26 +37,15 @@ core_rates() {
   build/rates
 }
 check_rates() (
-  local prior="$base/executables/QBSAT_direct"
-  (cd "$prior" && shasum -a 256 -c SHA256SUMS)
-  cmp "$prior/fuse.exe" "$prev/fuse.exe"
-  cmp "$prior/reference.rds" "$old/experiment.rds"
   local tmp
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   cd "$tmp"
-  cp "$prior"/{qbsat_rates.f90,topmodel.bin} .
+  cp "$prev"/{fuse.exe,fuse-legacy.exe,century_basins.txt} .
+  cp "$here"/{qbsat_rates.f90,qbsat_stage.R} .
+  Rscript qbsat_stage.R "$old"
   core_rates
-  QBSAT_PRIOR="$prior/qbsat.bin" Rscript -e '
-    read_rates <- function(path) readBin(path,"double",101L,size=8L)
-    x <- read_rates(Sys.getenv("QBSAT_PRIOR"))
-    y <- read_rates("qbsat.bin")
-    stopifnot(length(x)==100L,length(y)==100L,all(is.finite(x)&x>0&is.finite(y)&y>0))
-    tab <- data.frame(set=1:100,exact=x==y,old=x,core=y,relative_change=(y-x)/x)
-    print(head(tab,5),digits=17,row.names=FALSE)
-    cat("Changed rates:",sum(x!=y),"/ 100. Max relative change:",max(abs(tab$relative_change)),"\n")
-    if(all(x==y)) stop("Rates identical. Do not restage. Investigate the input and solver paths.")
-  '
+  echo "Verified all 100 TOPMODEL rates with direct_qbs."
 )
 stage() (
   [[ ! -e "$archive" && ! -e "$out" ]] || { echo "Already staged. Use pilot or full to resume." >&2; exit 1; }

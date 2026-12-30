@@ -4,7 +4,7 @@ program qbsat_rates
   use ieee_arithmetic
   use multiparam, only: mparam,dparam
   use model_defn, only: smodl
-  use model_defnames, only: iopt_unlimpow_2
+  use model_defnames, only: iopt_unlimpow_2, iopt_topmodel_q, iopt_direct_qbs
   implicit none
   integer :: i
   real(wp) :: original,ref
@@ -16,13 +16,13 @@ program qbsat_rates
   smodl%iarch2=iopt_unlimpow_2
   do i=1,100
     read(10) mparam%maxwatr_2,original,mparam%loglamb,mparam%tishape,mparam%qb_powr
-    smodl%direct_qbsat=.false.
+    smodl%iqbsat=iopt_topmodel_q
     mparam%baserte=original
     call mean_tipow()
     call qbsaturatn()
     ref=dparam%qbsat
     if(.not.ieee_is_finite(ref).or.ref<=0) error stop 'Invalid TOPMODEL rate'
-    smodl%direct_qbsat=.true.
+    smodl%iqbsat=iopt_direct_qbs
     mparam%baserte=ref
     call qbsaturatn()
     if(dparam%qbsat/=ref) error stop 'Direct rate mismatch'

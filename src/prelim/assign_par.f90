@@ -125,7 +125,7 @@ contains
     MPAR=MPAR+1; LPARAM(MPAR)%PARNAME = 'MAXWATR_2'  ! maximum total storage in layer2 (mm)
     MPAR=MPAR+1; LPARAM(MPAR)%PARNAME = 'BASERTE  '  ! baseflow rate (mm day-1)
     ! TOPMODEL runoff still needs the index distribution with direct baseflow.
-    IF (.NOT.SMODL%direct_qbsat .OR. SMODL%iQSURF == iopt_tmdl_param) THEN
+    IF (SMODL%iQBSAT /= iopt_direct_qbs .OR. SMODL%iQSURF == iopt_tmdl_param) THEN
       MPAR=MPAR+1; LPARAM(MPAR)%PARNAME = 'LOGLAMB  '  ! mean value of the log-transformed topographic index (m)
       MPAR=MPAR+1; LPARAM(MPAR)%PARNAME = 'TISHAPE  '  ! shape parameter for the topo index Gamma distribution (-)
     ENDIF

@@ -36,8 +36,16 @@ for(k in three_members) {
   ctl <- write_controls(w,k,"CAN_05BB001",theta,folder,config,
                         if(k=="legacy") c(1,1) else c(0,1))
   d <- read_lines(file.path(w,"fuse_zDecisions_2.txt"))
-  stopifnot(identical(substr(d[2:if(k=="legacy") 10 else 11],1,10),
-                      if(k=="legacy") head(three_decisions,-1) else three_decisions))
+  stopifnot(identical(substr(d[2:if(k=="legacy") 10 else 12],1,10),
+                      if(k=="legacy") head(three_decisions,-2) else three_decisions))
+  stopifnot(grepl("^[01] ", d[if(k=="legacy") 11 else 13]))
+  direct <- config
+  direct$direct <- TRUE
+  wd <- make_dir(file.path(folder,paste0(k,"_direct")))
+  write_controls(wd,k,"CAN_05BB001",theta,folder,direct,if(k=="legacy") c(1,1) else c(0,1))
+  dd <- read_lines(file.path(wd,"fuse_zDecisions_2.txt"))
+  if(k!="legacy") substr(d[12],1,10) <- "direct_qbs"
+  stopifnot(identical(dd,d))
   if(k!="legacy") {
     c <- read_lines(file.path(w,ctl))
     stopifnot(any(c==paste0('physics_mode = "',selected_physics(k),'"')),

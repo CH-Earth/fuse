@@ -270,14 +270,15 @@ write_controls <- function(work, implementation, basin, theta, input, config, of
   # Same model structure and solver method in both implementations.
   decisions <- read_lines(file.path(config$template_root, "fuse_v2", "fuse_zDecisions_2.txt"))
   require_that(identical(substr(decisions[2:11], 1, 10), anchor), "Anchor decisions changed")
+  require_that(substr(decisions[12], 1, 16) == "topmodel_q QBSAT", "Expected QBSAT after INTRC")
   if (!is.null(config$decisions)) {
-    require_that(length(config$decisions) == 10L && all(nchar(config$decisions) == 10L),
+    require_that(length(config$decisions) == 11L && all(nchar(config$decisions) == 10L),
                  "Invalid common model decisions")
-    decisions[2:11] <- paste0(config$decisions, substring(decisions[2:11], 11))
+    decisions[2:12] <- paste0(config$decisions, substring(decisions[2:12], 11))
   }
   if (modern && !is.null(config$direct))
-    decisions <- append(decisions,"direct     QBSAT",after=11L)
-  if (!modern) decisions <- decisions[-11]   # legacy lacks the interception decision
+    substr(decisions[12], 1, 10) <- "direct_qbs"
+  if (!modern) decisions <- decisions[-c(11L,12L)]  # legacy lacks INTRC and QBSAT
   writeLines(decisions, file.path(work, "fuse_zDecisions_2.txt"))
   numerics <- read_lines(file.path(config$template_root, "fuse_v2", "fuse_zNumerix.txt"))
   for (k in seq_along(c(1L, 2L, 18L))) {

@@ -35,7 +35,7 @@ MODULE model_defn_types
   INTEGER(I4B)                         :: iQ_TDH
   INTEGER(I4B)                         :: iSNOWM           ! snow
   INTEGER(I4B)                         :: iINTRC           ! interception
-  LOGICAL(LGT)                         :: direct_qbsat = .false. ! unlimpow_2 reference rate
+  INTEGER(I4B)                         :: iQBSAT = 0       ! reference baseflow
  END TYPE UMODEL
 
  ! structure to hold model state names

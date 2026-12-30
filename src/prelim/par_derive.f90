@@ -36,7 +36,7 @@ contains
   type(fuse_param), intent(inout)  :: parStruct
   
   CALL BUCKETSIZE()        ! compute bucket size
-  IF (SMODL%direct_qbsat .AND. SMODL%iQSURF /= iopt_tmdl_param) THEN
+  IF (SMODL%iQBSAT == iopt_direct_qbs .AND. SMODL%iQSURF /= iopt_tmdl_param) THEN
     ! Neither flux uses the index distribution. Clear values from earlier calls.
     DPARAM%POWLAMB = 0._wp
     DPARAM%MAXPOW  = 0._wp

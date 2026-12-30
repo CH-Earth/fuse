@@ -213,6 +213,7 @@ configure <- function(cfg,legacy) {
     if (grepl("Decisions",f)) {
       a[3:11] <- paste0(t,substring(a[3:11],11))
       if (legacy) a <- a[-11]
+      if (!legacy) stopifnot(substr(a[12],1,16) == "topmodel_q QBSAT")
     } else if (grepl("Numerix",f)) {
       i <- c(1,2,18)
       a[i] <- paste(c(method,adaptive,minutes),sub("^[^!]*","",a[i]))
