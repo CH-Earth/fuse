@@ -128,3 +128,9 @@ add_executable(routing_stress EXCLUDE_FROM_ALL test/stress/routing_stress.f90)
 target_link_libraries(routing_stress PRIVATE fuse_core)
 set_target_properties(routing_stress PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/rt-bin")
+
+# RT4: use the same production routines as RT1, with independent R sensitivities.
+add_executable(routing_audit EXCLUDE_FROM_ALL test/stress/routing_audit.f90)
+target_link_libraries(routing_audit PRIVATE fuse_core)
+set_target_properties(routing_audit PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/rt-bin")

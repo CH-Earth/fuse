@@ -107,3 +107,64 @@ from the reference queue over the full simulation. Effective lag moments
 use lag zero for the current bin. Delay groups use TIMEDELAY divided by
 forcing duration, not an internal solver step. Summary quantiles describe
 the distribution across pairs and do not constitute confidence intervals.
+
+## RT4 — Routing differentiability and truncation
+
+From the repository root with BUILD_TESTING enabled, run
+
+```sh
+export FUSE_BUILD="$PWD/cmake-build"
+cmake --build "$FUSE_BUILD" --target routing_audit --parallel 4
+Rscript test/stress/rt4.R smoke
+Rscript test/stress/rt4.R full
+```
+
+The standalone target calls production QTIMEDELAY and Q_OVERLAND. No soil
+integration or Century input is needed. Smoke samples the grid and cutoffs.
+Full uses 1,000 log-spaced TIMEDELAY values from 0.01 to 5 days per law
+and forcing step (15, 60, 180, 360, 720 and 1440 minutes). Shape is fixed.
+The weights represent an impulse. A second check routes four pulses and
+includes the complete tail. Outlet rates are in mm/day.
+
+For fixed bin count, the R reference uses dF(t)/dmu = -t f(t)/mu for
+arithmetic mean mu, differences the derivatives at bin edges, and
+differentiates the normalization. The weight and full outlet derivatives
+must each sum to zero. Centred differences use five relative steps from
+1e-2 through 1e-8. Smooth errors are the maximum absolute discrepancy
+divided componentwise by one plus the absolute analytical derivative.
+The tolerance allows for second-order truncation and roundoff amplified
+by division by the perturbation.
+
+Each switch occurs at mu = k dt / q, where q is the 0.999 quantile
+for unit mean. Compare the two normalized kernels at that same mean,
+padding the shorter one with a zero, and verify against production runs
+at relative offsets of +/-1e-9. A crossing stencil measures a secant.
+Its adaptive derivative error is NA. A passing run confirms the predicted
+jumps. It does not imply differentiability at the switches. With only
+one bin the normalized weight is always one and its derivative is zero.
+
+The R-only fixed horizon uses the larger unit quantile across both laws
+and the maximum perturbed mean (5.05 days), rounded up to whole bins.
+This gives 26 daily bins. This comparison retains finite normalization
+and removes changes in bin count. It does not alter production routing.
+
+Results under FUSE_BUILD/rt4 (rt4-smoke for smoke) include summary.csv
+(by law and step, derivative errors at 1e-5), grid.csv (all stencils),
+steps.csv (errors and crossing counts by perturbation), switches.csv
+(one-sided jumps), secants.csv (first, middle and last switch per case)
+and audit.pdf. The plots show jump sizes and the middle switch's slopes.
+
+### Optional replay of retained RT2 hydrographs
+
+```sh
+export RT_OUT="$HOME/data/fuse/century/stress/routing_pairs"
+Rscript test/stress/rt4.R century
+```
+
+Use the complete RT2 directory with the original experiment and p0001
+daily and result files for all 112 basins. The replay verifies archived
+outlets, uses the full runoff history for convolution, and summarizes
+the evaluation window in rt4/century/replay.csv and summary.csv.
+Fixed-horizon differences use the saved delay. Jump statistics use
+the nearest hypothetical cutoff for each law. These results describe
+one parameter set per basin. The replay leaves RT2 files untouched.
