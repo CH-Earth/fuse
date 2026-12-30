@@ -74,7 +74,7 @@ wb_bands <- function(nc, name, nb, nt) {
 # With keep_steps=TRUE retain the dimensional per-interval ledger.
 water_balance <- function(daily, theta, weights, elevation, implementation,
                           snow=TRUE, rainfall_error="multiplc_e",
-                          routing="rout_gamma", keep_steps=FALSE) {
+                          routing="rout_gamma", keep_steps=FALSE, fixed_upper=NULL) {
   require_that(implementation %in% c("modern","legacy"), "Unknown implementation")
   # Scope: cold-start lumped model with NO canopy interception or network routing.
   n <- length(daily$time)
@@ -99,7 +99,7 @@ water_balance <- function(daily, theta, weights, elevation, implementation,
   require_that(routing %in% c("rout_gamma","rout_lognm","no_routing"),"Unsupported routing")
   if(routing!="no_routing") {
     require_that(all(abs(dt-dt[1])<1e-10),"Routing requires constant interval length")
-    kernel <- routing_kernel(theta[["TIMEDELAY"]],implementation,dt[1],routing)
+    kernel <- routing_kernel(theta[["TIMEDELAY"]],implementation,dt[1],routing,fixed_upper)
   } else kernel <- list(weights=1,bins=1L,omitted_mass=0)
   route <- gamma_convolution(q,kernel$weights)
   queue <- route$storage_mm
@@ -234,7 +234,7 @@ gamma_kernel <- function(delay, implementation, dt = 1) {
   routing_kernel(delay, implementation, dt, "rout_gamma")
 }
 
-routing_kernel <- function(delay, implementation, dt, routing) {
+routing_kernel <- function(delay, implementation, dt, routing, fixed_upper=NULL) {
   require_that(routing=="rout_gamma" || (routing=="rout_lognm" && implementation=="modern"),
                "Unsupported routing convention")
   require_that(implementation %in% c("modern", "legacy"), "Unknown routing convention")
@@ -250,6 +250,11 @@ routing_kernel <- function(delay, implementation, dt, routing) {
   stop_at <- if (implementation == "modern") which(cdf >= 0.999) else
     which(masses < .Machine$double.eps)
   n <- if (length(stop_at)) stop_at[1] else length(cdf)
+  if(!is.null(fixed_upper)) {
+    stopifnot(implementation=="modern",is.finite(fixed_upper),fixed_upper>0)
+    q <- max(qgamma(.999,2.5,rate=2.5),qlnorm(.999,-log(1.4)/2,sqrt(log(1.4))))
+    n <- min(length(cdf),ceiling(1.01*fixed_upper*q/dt))
+  }
   captured <- cdf[n]
   require_that(captured >= 0.99, "Reference routing kernel captures less than 99%")
   retained <- masses[seq_len(n)]

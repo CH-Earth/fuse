@@ -47,7 +47,8 @@ run <- function(id,cfg,mode) {
   })
   snow <- !grepl("no_snowmod",cfg$tuple,fixed=TRUE)
   routing <- strsplit(cfg$tuple," +")[[1]][7]
-  b <- water_balance(x,theta,bands$w,bands$z,"modern",snow=snow,routing=routing,keep_steps=TRUE)
+  b <- water_balance(x,theta,bands$w,bands$z,"modern",snow=snow,routing=routing,keep_steps=TRUE,
+                     fixed_upper=if(mode==1) 5 else NULL)
   write.csv(b$summary,"water_balance.csv",row.names=FALSE)
   saveRDS(b$steps,"water_balance_steps.rds")
   ledger <- function(k) subset(b$steps,component==k)

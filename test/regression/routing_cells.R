@@ -118,9 +118,11 @@ check <- function(id,expr) {
 }
 exact <- function(x,y) identical(x,y,num.eq=FALSE)
 near <- function(x,y) is.finite(x)&&is.finite(y)&&abs(x-y)<=2e-6*max(1,abs(y))
-convolve <- function(q,td) {
+convolve <- function(q,td,mode,upper=5) {
   cdf <- pgamma(seq_len(500),shape=2.5,rate=2.5/td)
   n <- which(cdf>=.999)[1]
+  if(mode==1) n <- min(500,ceiling(upper*1.01*max(qgamma(.999,2.5,rate=2.5),
+                         qlnorm(.999,-log(1.4)/2,sqrt(log(1.4))))))
   if(is.na(n)) {
     stopifnot(tail(cdf,1)>=.99)
     n <- length(cdf)
@@ -155,7 +157,7 @@ for(mode in 0:1) for(gamma in c(FALSE,TRUE)) {
     })
     want <- t(vapply(active,function(cell) {
       q <- r$z$q_instnt[cell,]
-      if(gamma) convolve(q,r$par$delay) else q
+      if(gamma) convolve(q,r$par$delay,mode) else q
     },numeric(nt)))
     got <- r$z$q_routed[active,,drop=FALSE]
     solo <- t(vapply(active,function(cell) runs[[cell]]$z$q_routed[cell,],numeric(nt)))
@@ -196,7 +198,7 @@ for(mode in 0:1) {
     id <- paste0(prefix,"replay",i)
     r <- run(id,ids,mode,TRUE,grid=TRUE,chunk=7,runmode="idx",
              extra=c("--sets",sce$file,"--index",i))
-    want <- t(vapply(active,function(cell) convolve(r$z$q_instnt[cell,],r$par$delay),numeric(nt)))
+    want <- t(vapply(active,function(cell) convolve(r$z$q_instnt[cell,],r$par$delay,mode),numeric(nt)))
     got <- r$z$q_routed[active,,drop=FALSE]
     err <- max(abs(got-want))
     expected <- sqrt(mean((colSums(want*areas[active])/sum(areas[active])-obs)^2))
@@ -221,7 +223,7 @@ for(mode in 0:1) {
               pgamma(500,2.5,rate=2.5/150)<.999)
     normal <- readRDS(path(out,paste0("mode",mode,"_gamma_AB"),"arrays.rds"))$output
     for(f in setdiff(names(full$z),"q_routed")) stopifnot(exact(full$z[[f]],normal[[f]]))
-    want <- t(vapply(c("A","B"),function(cell) convolve(full$z$q_instnt[cell,],150),numeric(nt)))
+    want <- t(vapply(c("A","B"),function(cell) convolve(full$z$q_instnt[cell,],150,mode,250),numeric(nt)))
     err <- max(abs(full$z$q_routed-want))
     score <- sqrt(mean((colSums(want*areas[c("A","B")])/sum(areas[c("A","B")])-obs)^2))
     horizon[[prefix]] <- data.frame(case=prefix,captured=pgamma(500,2.5,rate=2.5/150),

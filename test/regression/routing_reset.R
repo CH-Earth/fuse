@@ -69,7 +69,7 @@ for(mode in 0:1) for(gamma in c(FALSE,TRUE)) for(chunk in if(gamma)c(0,7) else 0
         td<-idx$p$TIMEDELAY
         stopifnot(length(td)==1,is.finite(td),td>0)
         cdf<-pgamma(seq_len(500),shape=2.5,rate=2.5/td)
-        n<-which(cdf>=.999)[1]; stopifnot(!is.na(n))
+        n<-if(mode==1) ceiling(5.05*qlnorm(.999,-log(1.4)/2,sqrt(log(1.4)))) else which(cdf>=.999)[1]; stopifnot(!is.na(n))
         kernel<-diff(c(0,cdf[seq_len(n)])); kernel<-kernel/sum(kernel)
         q<-as.numeric(idx$a$q_instnt)
         expected<-vapply(seq_along(q),function(j)sum(q[j-seq_len(min(j,n))+1]*kernel[seq_len(min(j,n))]),numeric(1))

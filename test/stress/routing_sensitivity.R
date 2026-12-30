@@ -44,7 +44,7 @@ kernel_rt <- function(mu,t,gamma,deriv=FALSE) {
 
 # Each block has its own short-lived stream. R and Fortran share native
 # byte order. Reject malformed, incomplete or trailing records.
-with_native <- function(exe,gamma,dt,mu,fun) {
+with_native <- function(exe,gamma,dt,mu,fun,upper=NULL) {
   wd <- tempfile("rt4-")
   dir.create(wd)
   old <- setwd(wd)
@@ -52,7 +52,7 @@ with_native <- function(exe,gamma,dt,mu,fun) {
   choice <- if(gamma) "rout_gamma" else "rout_lognm"
   writeLines(c(sprintf("%s %.17g %d %d",choice,dt,length(stimulus),length(mu)),
                paste(stimulus,collapse=" "),sprintf("%.17g",mu)),"probes.txt")
-  stopifnot(system2(exe)==0)
+  stopifnot(system2(exe,if(is.null(upper)) character() else sprintf("%.17g",upper))==0)
   con <- file("native.bin","rb")
   on.exit(close(con),add=TRUE,after=FALSE)
   cursor <- 0L
@@ -69,7 +69,10 @@ with_native <- function(exe,gamma,dt,mu,fun) {
     truth <- kernel_rt(mu[cursor],dt*seq_len(n),gamma)
     forward <- max(peak(w-truth$w),peak(y-truth$y))
     expected <- mu[cursor]*quantile_rt(gamma)/dt
-    if(forward>1e-10 || expected>n+1e-9 || expected<n-1-1e-9)
+    if(!is.null(upper)) expected <- min(ceiling(500/dt),
+      ceiling(1.01*upper*max(quantile_rt(TRUE),quantile_rt(FALSE))/dt))
+    wrong <- if(is.null(upper)) expected>n+1e-9 || expected<n-1-1e-9 else expected!=n
+    if(forward>1e-10 || wrong)
       stop("Native mismatch: ",choice," dt=",dt," mu=",mu[cursor]," bins=",n)
     list(w=w,y=y,n=n,forward=forward)
   }

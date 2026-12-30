@@ -126,7 +126,8 @@ fixture <- function(k) {
   u0 <- if(k=="differentiable") 22 else 20
   u <- u0+cumsum(p-e-surf-perc); l <- 100+cumsum(perc-base)
   # Independent causal reference from the discrete gamma kernel.
-  qout <- gamma_convolution(q,gamma_kernel(theta[["TIMEDELAY"]],conv)$weights)$routed
+  qout <- gamma_convolution(q,routing_kernel(theta[["TIMEDELAY"]],conv,1,"rout_gamma",
+                            if(k=="differentiable") 5 else NULL)$weights)$routed
   d <- list(time=config$eval_time,dt_days=dt,state_timing="end_of_interval",
             weights=1,elevation=100,ppt=p,temp=rep(10,n),pet=rep(3,n),q_obs=c(.2,.4,.5,.6,.7),
             watr_1=u,watr_2=l,swe_tot=z,eff_ppt=p,satarea=rep(.2,n),evap_1=e,evap_2=z,
@@ -279,6 +280,7 @@ for(k in c("differentiable","cvodes")) {
 }
 m <- members
 m$cvodes <- members$modern
+m$cvodes$daily$q_routed <- members$differentiable$daily$q_routed
 m$cvodes$directory <- make_dir(file.path(folder,"cvodes"))
 m$cvodes$solver["maxnum_iter"] <- NA_real_
 m$cvodes$solver["mean_noconv"] <- .4

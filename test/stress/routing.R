@@ -21,12 +21,12 @@ if(args=="smoke") {
 }
 base <- normalizePath(Sys.getenv("CENTURY_DIR","~/data/fuse/century"),mustWork=TRUE)
 ref <- normalizePath(Sys.getenv("RT_REFERENCE",file.path(base,"stress",
-              "fourway_112x100_qbsat_direct_core","experiment.rds")),mustWork=TRUE)
+              "fourway_112x100_qbsat_direct","experiment.rds")),mustWork=TRUE)
 basins <- readLines(file.path(here,"century_basins.txt"))
 stopifnot(length(basins)==112L)
 workers <- as.integer(Sys.getenv("RT_WORKERS","6"))
 stopifnot(is.finite(workers),workers>=1)
-out <- make_dir(Sys.getenv("RT_OUT",file.path(base,"stress","routing_pairs")))
+out <- make_dir(Sys.getenv("RT5_OUT",file.path(base,"stress","routing_fixed")))
 ctx <- prepare_pairs(ref,base,exe,templates,out,basins,c(scripts,file.path(here,"routing.R")))
 stopifnot(nrow(ctx$e)>=5L)
 ids <- if(args=="pilot") 1:5 else seq_len(nrow(ctx$e))

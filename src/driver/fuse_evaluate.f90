@@ -193,7 +193,7 @@ MODULE fuse_evaluate_module
                   work%par%param_adjust, & ! adjustable model parameters (time delay, )
                   work%par%param_derive, & ! derived model parameters (FRAC_FUTURE, )
                   domain%route_future,   & ! persistent routing history for each cell
-                  ierr, cmessage)
+                  ierr, cmessage, work%par%param_meta%TIMEDELAY%PARUPP)
   if (ierr/=0) then; message=trim(message)//trim(cmessage); return; endif
 
   ! get elevation bands (if catchment)

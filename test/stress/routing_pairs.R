@@ -42,9 +42,9 @@ prepare_pairs <- function(refpath,base,exe,templates,out,basins,sources) {
   sig <- list(hashes=hashes,dates=ref$dates,basins=basins,ensemble=e,rates=rates,routes=routes)
   meta <- file.path(out,"routing_experiment.rds")
   if(file.exists(meta)) {
-    require_that(identical(readRDS(meta),sig),"Experiment changed. Use a new RT_OUT directory.")
+    require_that(identical(readRDS(meta),sig),"Experiment changed. Use a new RT5_OUT directory.")
   } else {
-    require_that(!length(list.files(out,all.files=TRUE,no..=TRUE)),"Use a fresh RT_OUT directory")
+    require_that(!length(list.files(out,all.files=TRUE,no..=TRUE)),"Use a fresh RT5_OUT directory")
     atomic_rds(sig,meta)
   }
   nc <- file.path(out,"direct.nc")
@@ -56,7 +56,10 @@ prepare_pairs <- function(refpath,base,exe,templates,out,basins,sources) {
   stopifnot(length(eval_time)>=2,all(eval_time %in% time))
   # four_way activates the existing backend writer and NetCDF verifier.
   # Only the differentiable implicit Euler member is launched here.
-  cfg <- list(template_root=templates,modern_exe=exe,timeout_seconds=180L,
+  lines <- read_lines(file.path(templates,"fuse_v2","fuse_zConstraints_snow.txt"))
+  upper <- as.numeric(substr(lines[parameter_line(lines,"TIMEDELAY")],25,33))
+  stopifnot(is.finite(upper),upper>0,all(e$TIMEDELAY<=upper))
+  cfg <- list(delay_upper=upper,template_root=templates,modern_exe=exe,timeout_seconds=180L,
               decisions=three_decisions,direct=list(file=nc,rates=rates),
               start_date=dates[1],last_date=dates[2],eval_start=dates[3],eval_last=dates[4],
               eval_time=eval_time,four_way=TRUE,cvodes_tolerances=ref$cvodes_tolerances)
@@ -110,7 +113,9 @@ run_route <- function(path,route,b,id,theta,input,cfg) {
     }
   },finally=ncdf4::nc_close(nc))
   m$warnings <- grep("conservative fallback",log,value=TRUE,fixed=TRUE)
-  m$balance <- water_balance(m$daily,m$parameters,input$weights,input$elevation,"modern",routing=route)
+  m$route <- route
+  m$balance <- water_balance(m$daily,m$parameters,input$weights,input$elevation,"modern",routing=route,
+                             fixed_upper=cfg$delay_upper)
   m$audit <- three_routing(m$daily,m$balance,route,b,id)
   require_that(m$audit$status=="PASS",paste(route,"convolution error",m$audit$error_max_abs))
   m

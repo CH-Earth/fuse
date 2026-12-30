@@ -18,6 +18,7 @@ program routing_audit
   type(FLUXES) :: flux
   type(RUNOFF) :: route
   real(wp), allocatable :: future(:,:,:),input(:),output(:)
+  real(wp) :: upper
   integer :: src,dest,i,j,nt,ncases
   integer(i4b) :: ierr,n
   character(256) :: message
@@ -30,13 +31,19 @@ program routing_audit
   if (nt<1 .or. ncases<1) error stop 'empty RT4 input'
   allocate(input(nt),output(nt))
   read(src,*) input
+  upper = 5._wp
+  if (command_argument_count()==1) then
+    call get_command_argument(1,message)
+    read(message,*) upper
+    info%config%physics_mode = "differentiable"
+  end if
   open(newunit=dest,file='native.bin',status='new',access='stream',form='unformatted')
   info%space%nx_local=1
   info%space%ny_local=1
   flux%OFLOW_1=0; flux%OFLOW_2=0; flux%QINTF_1=0; flux%QBASE_2=0
   do i=1,ncases
     read(src,*) par%TIMEDELAY
-    call QTIMEDELAY(info,par,derived,future,ierr,message)
+    call QTIMEDELAY(info,par,derived,future,ierr,message,upper)
     if (ierr/=0) then
       print *,choice,par%TIMEDELAY,trim(message)
       error stop 'RT4 initialization'

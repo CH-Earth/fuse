@@ -8,7 +8,17 @@ route_metrics <- function(m,mask) {
   mu <- sum(lag*w)
   s <- m$balance$summary
   wb <- function(key) s$residual_mm[s$component==key & s$scope=="available"]
+  # Isolate the horizon change using identical upstream runoff, including
+  # warmup. Compare two double-precision convolutions to avoid output rounding.
+  dt <- d$dt_days[1]
+  old <- routing_kernel(m$parameters[["TIMEDELAY"]],"modern",dt,m$route)
+  adaptive <- gamma_convolution(d$q_instnt*dt,old$weights)$routed/dt
+  fixed <- m$balance$routing$routed/dt
+  change <- (fixed-adaptive)[mask]
   c(scores(d$q_routed,d$q_obs,mask),
+    adaptive_bins=old$bins,adaptive_peak_mm_day=max(adaptive[mask]),
+    horizon_rmse_mm_day=sqrt(mean(change^2)),horizon_max_abs_mm_day=max(abs(change)),
+    elapsed_s=m$elapsed,
     peak_mm_day=max(q),peak_day=which.max(q),
     setNames(quantile(q,c(.01,.05,.95,.99),names=FALSE),c("Q01","Q05","Q95","Q99")),
     bins=length(w),lag_mean_d=mu,lag_variance_d2=sum((lag-mu)^2*w),
@@ -49,6 +59,13 @@ report_pairs <- function(basins,ids,out,stage) {
             all(x$upstream_identical),all(x$gamma_scaled_error<=1),all(x$lognormal_scaled_error<=1))
   dest <- make_dir(file.path(out,stage))
   write.csv(x,file.path(dest,"pairs.csv"),row.names=FALSE)
+  horizon <- do.call(rbind,lapply(c("gamma","lognormal"),function(law) {
+    v <- function(key) x[[paste0(law,"_",key)]]
+    data.frame(law=law,pairs=nrow(x),min_bins=min(v("bins")),max_bins=max(v("bins")),
+               median_rmse=median(v("horizon_rmse_mm_day")),
+               max_change=max(v("horizon_max_abs_mm_day")),median_runtime_s=median(v("elapsed_s")))
+  }))
+  write.csv(horizon,file.path(dest,"horizon.csv"),row.names=FALSE)
   fields <- c("delta_KGE","delta_NSE","delta_peak_mm_day","delta_peak_day",
               "delta_Q01","delta_Q05","delta_Q95","delta_Q99","hydrograph_rmse_mm_day",
               "delta_pending_mm","delta_lag_mean_d","delta_lag_variance_d2")

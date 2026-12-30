@@ -86,7 +86,8 @@ summarize_three_way <- function(members, basin, id, config) {
     if(m$status!="OK") return(NULL)
     d <- m$daily
     water_balance(d,m$parameters,d$weights,d$elevation,output_convention(k),
-                  keep_steps=id<=config$keep_trajectories)
+                  keep_steps=id<=config$keep_trajectories,
+                  fixed_upper=if(k %in% c("differentiable","cvodes")) 5 else NULL)
   }),three_members)
   runs <- do.call(rbind,lapply(three_members,function(k) {
     m <- members[[k]]

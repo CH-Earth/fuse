@@ -7,7 +7,7 @@ module QTIMEDELAY_module
 
 contains
 
-  SUBROUTINE QTIMEDELAY(info, MPARAM, DPARAM, FUTURE, ierr, message)
+  SUBROUTINE QTIMEDELAY(info, MPARAM, DPARAM, FUTURE, ierr, message, delay_upper)
   ! ---------------------------------------------------------------------------------------
   ! Creator:
   ! --------
@@ -43,6 +43,12 @@ contains
   integer(i4b)     , intent(out)        :: ierr
   character(*)     , intent(out)        :: message
   
+  real(wp), optional, intent(in) :: delay_upper  ! TIMEDELAY upper bound from parameter metadata
+  logical :: fixed
+  integer(i4b) :: lo, hi, mid
+  real(wp) :: design_mean, edge
+  real(wp), parameter :: target = 0.999_wp, margin = 1.01_wp
+
   ! locals
   INTEGER(I4B)                          :: NTDH        ! maximum number of future time steps
   ! Both distributions have arithmetic mean TIMEDELAY and CV = 1/sqrt(ALPHA).
@@ -67,6 +73,41 @@ contains
     IERR = 100; RETURN
   END IF
   
+  ! RT5: find the shortest common support reaching the target for BOTH
+  ! scale families at the largest design mean. The 1% margin covers RT4
+  ! perturbations at the upper bound. Never use the trial mean to size it.
+  fixed = info%config%physics_mode == "differentiable" .and. &
+          any(SMODL%iQ_TDH == [iopt_rout_gamma,iopt_rout_lognm])
+  if (fixed) then
+    if (.not.present(delay_upper)) then
+      message = trim(message)//'missing TIMEDELAY upper bound'
+      ierr = 100; return
+    end if
+    if (.not.ieee_is_finite(delay_upper)) then
+      message = trim(message)//'nonfinite TIMEDELAY upper bound'
+      ierr = 100; return
+    end if
+    if (delay_upper <= 0._wp .or. delay_upper > huge(1._wp)/margin) then
+      message = trim(message)//'invalid TIMEDELAY upper bound'
+      ierr = 100; return
+    end if
+    design_mean = margin*delay_upper
+    lo = 1
+    hi = NTDH
+    ! Saturate at the existing cap. The actual kernel must still capture 99%.
+    do while (lo < hi)
+      mid = lo + (hi-lo)/2
+      edge = real(mid,wp)*info%time%deltim_days
+      if (0.5_wp*erfc((log(design_mean)-0.5_wp*sigma2-log(edge))/sqrt(2._wp*sigma2)) >= target &
+          .and. GAMMP(ALPHA,ALPHA*edge/design_mean) >= target) then
+        hi = mid
+      else
+        lo = mid+1
+      end if
+    end do
+    NTDH = lo
+  end if
+
   ! Allocate or resize runoff fractions
   if (allocated(DPARAM%FRAC_FUTURE)) then
     if (size(DPARAM%FRAC_FUTURE) /= NTDH) deallocate(DPARAM%FRAC_FUTURE)
@@ -119,7 +160,7 @@ contains
         
         !WRITE(*,'(3(F11.5))') TFUTURE, DPARAM%FRAC_FUTURE(JTIM), CUMPROB 
         
-        if (CUMPROB >= 0.999_wp) exit
+        if (.not.fixed .and. CUMPROB >= target) exit
      
       end do
      

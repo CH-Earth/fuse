@@ -21,7 +21,9 @@ local({
   run_pairs(ctx,1L,out,1L)
   report_pairs(b,1L,out,"pilot")
   result <- readRDS(file.path(out,"pairs",b,"p0001","result.rds"))
-  stopifnot(result$gamma_bins==9,result$lognormal_bins==11,result$hydrograph_rmse_mm_day>0)
+  stopifnot(result$gamma_bins==26,result$lognormal_bins==26,result$hydrograph_rmse_mm_day>0)
+  stopifnot(result$gamma_adaptive_bins==9,result$lognormal_adaptive_bins==11,
+            result$gamma_horizon_rmse_mm_day>0,result$lognormal_horizon_rmse_mm_day>0)
   ctx <- prepare_pairs(ref,base,exe,templates,out,b,scripts)
   run_pairs(ctx,1L,out,1L)
   report_pairs(b,1L,out,"full")
