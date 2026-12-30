@@ -275,6 +275,8 @@ write_controls <- function(work, implementation, basin, theta, input, config, of
                  "Invalid common model decisions")
     decisions[2:11] <- paste0(config$decisions, substring(decisions[2:11], 11))
   }
+  if (modern && !is.null(config$direct))
+    decisions <- append(decisions,"direct     QBSAT",after=11L)
   if (!modern) decisions <- decisions[-11]   # legacy lacks the interception decision
   writeLines(decisions, file.path(work, "fuse_zDecisions_2.txt"))
   numerics <- read_lines(file.path(config$template_root, "fuse_v2", "fuse_zNumerix.txt"))
@@ -395,6 +397,12 @@ run_member <- function(work, implementation, basin, id, theta, staged, config, o
   on.exit(setwd(old))
   elapsed <- NA_real_
   tryCatch({
+    direct <- !is.null(config$direct) && implementation!="legacy"
+    if(direct) {
+      config$parameter_file <- config$direct$file
+      theta <- direct_vector(theta,config$direct$rates[[id]])
+      active_parameters <- names(theta)
+    }
     ctl <- write_controls(work, implementation, basin, theta, staged$directory, config, offset)
     modern <- output_convention(implementation) == "modern"
     exe <- if (modern) config$modern_exe else config$legacy_exe
@@ -421,7 +429,8 @@ run_member <- function(work, implementation, basin, id, theta, staged, config, o
 
     # Check the actual written binary parameters at their storage precision.
     parameter_output <- one_file(".", "para_(pre_out|idx)[.]nc$")
-    params <- verify_parameters(parameter_output, theta)
+    params <- if(direct) check_direct_output(parameter_output,theta,log) else
+      verify_parameters(parameter_output, theta)
     solver <- read_native_solver(parameter_output,implementation=="cvodes")
     # Modern also prints the full working-precision vector on initialization.
     marker <- grep("Parameter set added to data structure:", log, fixed = TRUE)

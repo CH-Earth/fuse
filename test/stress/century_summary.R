@@ -22,7 +22,8 @@ century_run_stats <- function(runs,routing,triplets,implementation,planned,days)
   data.frame(planned_runs=planned,attempted_runs=nrow(runs),successful_runs=nrow(valid),
              failed_runs=nrow(runs)-nrow(valid),unattempted_runs=planned-nrow(runs),
              verified_triplets=sum(triplets$status %in% c("TRIPLET","QUARTET") & triplets$time_identical &
-                                   triplets$parameters_identical,na.rm=TRUE),
+                                   (if("parameters_equivalent" %in% names(triplets))
+                                     triplets$parameters_equivalent else triplets$parameters_identical),na.rm=TRUE),
              routing_audits=nrow(routing),routing_passed=audit_ok,routing_not_passed=nrow(routing)-audit_ok,
              runs_with_noconv_stats=length(rates),runs_with_noconv=sum(rates>0),
              mean_noconv=if(length(rates)) mean(rates) else NA_real_,

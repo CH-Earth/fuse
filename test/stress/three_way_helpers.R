@@ -142,11 +142,19 @@ summarize_three_way <- function(members, basin, id, config) {
       identical_values(daily[[k]]$time,daily$legacy$time,"triplet actual timestamps")
       require_that(daily[[k]]$state_timing=="end_of_interval" &&
                      daily$legacy$state_timing=="start_of_interval","Wrong triplet state timing")
+      if(!is.null(config$direct)) {
+        expected <- direct_vector(members$legacy$parameters,config$direct$rates[[id]])
+        require_that(identical(names(members[[k]]$parameters),names(expected)) &&
+                     identical(as.numeric(members[[k]]$parameters),as.numeric(expected)),
+                     paste("Non-equivalent direct parameter vector:",k))
+        next
+      }
       require_that(identical(names(members[[k]]$parameters),names(members$legacy$parameters)),
                    "Triplet parameter names differ")
       identical_values(members[[k]]$parameters,members$legacy$parameters,"triplet effective parameters")
     }
-    triplet$time_identical <- triplet$parameters_identical <- TRUE
+    triplet$time_identical <- TRUE
+    triplet$parameters_identical <- is.null(config$direct)
     variables <- three_variable_metrics(daily,basin,id)
     comparisons <- do.call(rbind,lapply(three_comparisons,function(pair) {
       tag <- paste(pair,collapse="_vs_")
@@ -157,6 +165,7 @@ summarize_three_way <- function(members, basin, id, config) {
                  q_rmse=q$rmse,q_max_abs=q$max_abs,q_volume_difference_mm=q$volume_difference_mm)
     }))
   }
+  if(!is.null(config$direct)) triplet$parameters_equivalent <- success
   list(triplet=triplet,runs=runs,comparisons=comparisons,variables=variables,routing=routing,
        water_balance=water,steps=lapply(balances,function(b) if(is.null(b)) NULL else b$steps))
 }

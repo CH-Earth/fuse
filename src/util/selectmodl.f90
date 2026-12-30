@@ -147,8 +147,49 @@ DO IDEC=1,NDEC
 END DO  ! (loop through model decisions)
 
 ! read the format for the naming convention
-READ(IUNIT,*,IOSTAT=IERR) NAME_FMT; IF (IERR.NE.0) NAME_FMT=1
+! Optional QBSAT choice after the ten indexed decisions. Old files go
+! straight to NAME_FMT. Keep the original model enumeration unchanged.
+SMODL%direct_qbsat = .false.
+BLOCK
+  use model_defnames, only: iopt_unlimpow_2
+  logical :: seen_qbsat
+  character(256) :: record, choice, field
+  seen_qbsat = .false.
+  do
+    read(iunit,'(a)',iostat=ierr) record
+    if (is_iostat_end(ierr)) exit
+    if (ierr /= 0) then
+      err = 100
+      message = 'f-SELECTMODL/error reading QBSAT or naming convention'
+      exit
+    end if
+    ixc = index(record,'!')
+    if (ixc > 0) record(ixc:) = ' '
+    if (len_trim(record) == 0) cycle
+    read(record,*,iostat=ierr) name_fmt
+    if (ierr == 0) exit
+    name_fmt = 1
+    choice = ''
+    field = ''
+    read(record,*,iostat=ierr) choice, field
+    if (ierr /= 0 .or. field /= 'QBSAT' .or. &
+        (choice /= 'topmodel' .and. choice /= 'direct')) then
+      err = 100
+      message = 'f-SELECTMODL/expected topmodel or direct followed by QBSAT, or a numeric naming convention'
+      exit
+    end if
+    if (seen_qbsat .or. SMODL%iARCH2 /= iopt_unlimpow_2) then
+      err = 100
+      message = 'f-SELECTMODL/QBSAT may be specified once and only with unlimpow_2'
+      exit
+    end if
+    seen_qbsat = .true.
+    SMODL%direct_qbsat = choice == 'direct'
+    print *, 'QBSAT -> ', trim(choice)
+  end do
+END BLOCK
 CLOSE(IUNIT)
+IF (ERR /= 0) RETURN
 
 !WRITE(*,'(7(A10,1X))') SMODL
 ! ---------------------------------------------------------------------------------------
@@ -226,6 +267,7 @@ SMODL%MNAME = 'FUSE_'
 ! convert model index to a character and append to string
 WRITE(CNUM,'(I4.4)') IX_MODEL              ! convert model index to a character
 SMODL%MNAME = TRIM(SMODL%MNAME)//TRIM(CNUM)//'_' ! (1 underscore)
+IF (SMODL%direct_qbsat) SMODL%MNAME = TRIM(SMODL%MNAME)//'_QBSAT-direct'
 ! convert models to a character and append to the string
 SELECT CASE (NAME_FMT)
  CASE(0)

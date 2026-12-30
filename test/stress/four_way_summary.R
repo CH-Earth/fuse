@@ -6,7 +6,9 @@ solver_pairs <- function(groups,runs,routing,comparison,variables,days) {
   require_that(nrow(runs)==4L*length(keys) && all(key(runs) %in% keys) &&
                !anyDuplicated(runs[c("basin","parameter_set","implementation")]),
                "Incomplete quartet run table. Resume run.R to refresh CSV files.")
-  ok <- groups$status=="QUARTET" & groups$time_identical & groups$parameters_identical & groups$routing_passed
+  matched_parameters <- if("parameters_equivalent" %in% names(groups))
+    groups$parameters_equivalent else groups$parameters_identical
+  ok <- groups$status=="QUARTET" & groups$time_identical & matched_parameters & groups$routing_passed
   ids <- keys[ok]
   require_that(nrow(comparison)==6L*length(ids) &&
                nrow(variables)==length(ids)*6L*(length(three_states)+1L+length(three_fluxes)),

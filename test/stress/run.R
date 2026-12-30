@@ -129,6 +129,14 @@ if(four_way) {
   signature$cvodes_tolerances <- cvodes_tolerances
   signature$hashes <- c(signature$hashes,tools::md5sum(file.path(script_dir,"four_way_helpers.R")))
 }
+if(exists("qbsat_reference",inherits=FALSE)) {
+  stopifnot(four_way,basename(run_dir)=="fourway_112x100_qbsat_direct_core")
+  source(file.path(script_dir,"qbsat_direct.R"))
+  config$direct <- setup_direct(qbsat_reference,signature,script_dir)
+  signature$direct <- config$direct
+  signature$hashes <- c(signature$hashes,tools::md5sum(file.path(script_dir,
+    c("manifest_qbsat.R","qbsat_direct.R","qbsat.bin","direct.nc"))))
+}
 signature_file <- file.path(run_dir, "experiment.rds")
 if (file.exists(signature_file)) {
   require_that(identical(readRDS(signature_file), signature),
