@@ -41,6 +41,8 @@ MODULE multi_flux_types
   REAL(WP)                             :: ERR_FREE_2A ! excessive extrapolation: storage in the primary resvr (mm day-1)
   REAL(WP)                             :: ERR_FREE_2B ! excessive extrapolation: storage in the secondary resvr (mm day-1)
   REAL(WP)                             :: CHK_TIME    ! time elapsed during time step (days)
+  ! Keep solver work with its cell and interval through chunked output.
+  integer(i4b) :: soil_steps=-1, soil_rhs=0, soil_jac=0, soil_errors=0, soil_failures=0, soil_max_iter=-1
  ENDTYPE FLUXES
 
 END MODULE multi_flux_types

@@ -72,7 +72,7 @@ contains
   ! ---------------------------------------------------------------------------------------
   SELECT CASE(SMODL%iQ_TDH)
   
-   CASE (iopt_rout_gamma)             ! use a Gamma distribution with shape parameter = 2.5
+   CASE (iopt_rout_gamma, iopt_rout_lognm)
     
     NTDH = SIZE(DPARAM%FRAC_FUTURE)  ! maximum number of future time steps
     MTDH = MERGE(DPARAM%NTDH_NEED, NTDH, USE_NTDH_NEED) ! reduce array operations (loop length)
@@ -90,7 +90,7 @@ contains
     MROUTE%Q_ROUTED   = MROUTE%Q_INSTNT
    
   CASE DEFAULT                      ! check for errors
-    message=trim(message)//"SMODL%iQ_TDH must be either iopt_rout_gamma or iopt_no_routing"
+    message=trim(message)//"SMODL%iQ_TDH must be rout_gamma, rout_lognm or no_routing"
     ierr=10; return
   
   END SELECT

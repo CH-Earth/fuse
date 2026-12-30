@@ -28,12 +28,16 @@ SELECT CASE(SMODL%iARCH2)
   DPARAM%QBSAT = MPARAM%QB_PRMS * MPARAM%MAXWATR_2
  ! --------------------------------------------------------------------------------------
  CASE(iopt_unlimpow_2) ! topmodel power-law transmissivity profile
-  ! This is a bit tricky.  The capacity of the aquifer is m*n, where m is a scaling
-  ! parameter.  We have the capacity, i.e., MPARAM%MAXWATR_2/1000., and need the
-  ! TOPMODEL "m" parameter
-  TOPMDM = (MPARAM%MAXWATR_2/1000._wp) / MPARAM%QB_POWR ! NOTE: mm --> m
-  ! ...and, compute baseflow
-  DPARAM%QBSAT = MPARAM%BASERTE * ( TOPMDM / (DPARAM%POWLAMB**MPARAM%QB_POWR) )
+  IF (SMODL%iQBSAT == iopt_direct_qbs) THEN
+    DPARAM%QBSAT = MPARAM%BASERTE  ! rate at WATR_2 = MAXWATR_2 (mm/day)
+  ELSE
+    ! This is a bit tricky.  The capacity of the aquifer is m*n, where m is a scaling
+    ! parameter.  We have the capacity, i.e., MPARAM%MAXWATR_2/1000., and need the
+    ! TOPMODEL "m" parameter
+    TOPMDM = (MPARAM%MAXWATR_2/1000._wp) / MPARAM%QB_POWR ! NOTE: mm --> m
+    ! ...and, compute baseflow
+    DPARAM%QBSAT = MPARAM%BASERTE * ( TOPMDM / (DPARAM%POWLAMB**MPARAM%QB_POWR) )
+  ENDIF
  ! --------------------------------------------------------------------------------------
  CASE(iopt_topmdexp_2) ! topmodel exponential transmissivity profile  (NOTE: mm --> m)
   ! for simplicity we use the CAPACITY as the TOPMODEL scaling parameter

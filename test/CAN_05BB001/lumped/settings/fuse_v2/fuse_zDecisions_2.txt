@@ -6,13 +6,14 @@ arno_x_vic QSURF     ! (4) surface runoff
 perc_f2sat QPERC     ! (5) percolation
 sequential ESOIL     ! (6) evaporation
 intflwnone QINTF     ! (7) interflow
-rout_gamma Q_TDH     ! (8) time delay in runoff
+rout_lognm Q_TDH     ! (8) time delay in runoff
 temp_index SNOWM     ! (9) snow model
 no_intrcep INTRC     ! (10) interception
+topmodel_q QBSAT     ! (11) reference baseflow for unlimpow_2
 0                    ! naming convention for model (0=full, 1=index + numrx)
 ---------------------------------------------------------------------------
 ---------------------------------------------------------------------------
-(nothing is read below this point) fuseConfigID=160
+(nothing is read below this point)
 ---------------------------------------------------------------------------
 (1) rainfall error
 additive_e      ! additive rainfall error
@@ -48,6 +49,7 @@ intflwnone      ! no interflow
 intflwsome      ! interflow
 ---------------------------------------------------------------------------
 (8) time delay in runoff
+rout_lognm      ! lognormal travel time, mean TIMEDELAY and CV = sqrt(0.4)
 rout_gamma      ! use a Gamma distribution with shape parameter = 2.5
 no_routing      ! no routing
 ---------------------------------------------------------------------------
@@ -58,4 +60,8 @@ no_snowmod      ! no snow model
 (10) interception
 no_intrcep      ! no interception store
 gr5h_intrc      ! gr5h interception store
+---------------------------------------------------------------------------
+(11) reference baseflow
+topmodel_q      ! TOPMODEL for unlimpow_2, unchanged for other architectures
+direct_qbs      ! BASERTE at MAXWATR_2 (unlimpow_2 only)
 ---------------------------------------------------------------------------

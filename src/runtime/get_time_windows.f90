@@ -2,13 +2,15 @@ module time_windows_module
 
   use nrtype
   use info_types, only: fuse_info
-  use time_utils, only: date_extractor, juldayss
+  use time_utils, only: juldayss
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
 
   implicit none
 
   private
   public :: get_time_windows
   public :: export_time_to_multiforce
+  public :: time_boundary_tolerance
 
   contains
 
@@ -93,14 +95,14 @@ module time_windows_module
     ! ----- compute indices for sim/eval windows ----------------------------------------
 
     ! simulation indices
-    call map_dates_to_indices(info%time%jdate, info%config%date_start_sim, info%config%date_end_sim, &
+    call map_dates_to_indices(info%time%jdate_bounds, info%config%date_start_sim, info%config%date_end_sim, &
                               info%time%sim_beg, info%time%sim_end, ierr, cmessage)
-    if (ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
+    if (ierr/=0)then; message=trim(message)//"simulation window/"//trim(cmessage); return; endif
 
     ! evaluation indices
-    call map_dates_to_indices(info%time%jdate, info%config%date_start_eval, info%config%date_end_eval, &
+    call map_dates_to_indices(info%time%jdate_bounds, info%config%date_start_eval, info%config%date_end_eval, &
                               info%time%eval_beg, info%time%eval_end, ierr, cmessage)
-    if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
+    if(ierr/=0)then; message=trim(message)//"evaluation window/"//trim(cmessage); return; endif
 
     ! ----- validate window consistency -------------------------------------------------
 
@@ -115,6 +117,7 @@ module time_windows_module
                               info%qobs_time%jdate_bounds,  &
                               info%qobs_time%eval_beg,      &
                               info%qobs_time%eval_end,      &
+                              info%qobs_time%model_index_offset, &
                               ierr, cmessage)
 
     if(ierr/=0)then; message=trim(message)//trim(cmessage); return; endif
@@ -299,7 +302,7 @@ module time_windows_module
     integer(i4b),          intent(out) :: ierr
     character(*),          intent(out) :: message
 
-    integer(i4b)       :: varid, bnd_varid
+    integer(i4b)       :: varid, bnd_varid, time_ndims
     integer(i4b)       :: dimids(1)
     integer(i4b)       :: bnd_ndims
     integer(i4b)       :: bnd_dimids(2)
@@ -308,6 +311,7 @@ module time_windows_module
     integer(i4b)       :: i
     character(len=256) :: bounds_name
     character(len=1024):: bounds_units
+    character(len=256) :: calendar
     character(len=1024):: cmessage
     real(wp), allocatable :: bounds_tmp(:,:)
 
@@ -320,6 +324,14 @@ module time_windows_module
     if(ierr/=nf90_noerr) then
       message=trim(message)//"cannot find time variable '"//trim(time_name)//"'"
       return
+    endif
+
+    ierr = nf90_inquire_variable(ncid, varid, ndims=time_ndims)
+    if(ierr/=nf90_noerr) then
+      message=trim(message)//trim(nf90_strerror(ierr)); return
+    endif
+    if(time_ndims/=1) then
+      ierr=1; message=trim(message)//"time coordinate must have one dimension"; return
     endif
 
     ierr = nf90_inquire_variable(ncid, varid, dimids=dimids)
@@ -335,6 +347,16 @@ module time_windows_module
     ierr = nf90_get_att(ncid, varid, "units", units)
     if(ierr/=nf90_noerr) then
       message=trim(message)//"cannot read time units attribute"; return
+    endif
+
+    ! The existing calendar utilities support modern Gregorian dates only.
+    att_status = nf90_get_att(ncid, varid, "calendar", calendar)
+    if(att_status==nf90_noerr) then
+      if(.not. supported_calendar(calendar)) then
+        ierr=1; message=trim(message)//"unsupported time calendar: "//trim(calendar); return
+      endif
+    else if(att_status/=nf90_enotatt) then
+      ierr=att_status; message=trim(message)//"cannot read time calendar"; return
     endif
 
     ! allocate space
@@ -359,6 +381,15 @@ module time_windows_module
     ierr = nf90_inq_varid(ncid, trim(bounds_name), bnd_varid)
     if(ierr/=nf90_noerr) then
       message=trim(message)//"cannot find time bounds variable"; return
+    endif
+
+    att_status = nf90_get_att(ncid, bnd_varid, "calendar", calendar)
+    if(att_status==nf90_noerr) then
+      if(.not. supported_calendar(calendar)) then
+        ierr=1; message=trim(message)//"unsupported time bounds calendar: "//trim(calendar); return
+      endif
+    else if(att_status/=nf90_enotatt) then
+      ierr=att_status; message=trim(message)//"cannot read time bounds calendar"; return
     endif
 
     ! time bounds use the coordinate units unless explicitly defined otherwise
@@ -455,6 +486,7 @@ module time_windows_module
 
     real(wp) :: bounds_ref
     real(wp) :: time_ref
+    real(wp) :: bounds_day, time_day, bounds_second, time_second
     real(wp) :: bounds_scale
     real(wp) :: time_scale
     character(len=1024) :: cmessage
@@ -463,10 +495,10 @@ module time_windows_module
     message = "convert_time_bounds_units/"
 
     ! convert both reference dates to absolute Julian days
-    call time_reference_julian(trim(bounds_units), bounds_ref, ierr, cmessage)
+    call time_reference_julian(trim(bounds_units), bounds_ref, ierr, cmessage, bounds_day, bounds_second)
     if(ierr/=0) then; message=trim(message)//trim(cmessage); return; endif
 
-    call time_reference_julian(trim(time_units), time_ref, ierr, cmessage)
+    call time_reference_julian(trim(time_units), time_ref, ierr, cmessage, time_day, time_second)
     if(ierr/=0) then; message=trim(message)//trim(cmessage); return; endif
 
     ! determine scaling factors from coordinate units to days
@@ -477,7 +509,10 @@ module time_windows_module
     if(ierr/=0) then; message=trim(message)//trim(cmessage); return; endif
 
     ! express bounds using the same reference time and units as the time coordinate
-    time_bounds = ((bounds_ref - time_ref) + time_bounds * bounds_scale) / time_scale
+    ! Compute the epoch offset from whole days and seconds within the day.
+    ! Subtracting two large fractional Julian days loses microseconds.
+    time_bounds = ((bounds_day - time_day) + (bounds_second - time_second)/86400._wp + &
+                   time_bounds * bounds_scale) / time_scale
 
   end subroutine convert_time_bounds_units
 
@@ -486,17 +521,18 @@ module time_windows_module
 
   ! ----- helper: extract absolute reference time from CF units --------------------------
 
-  subroutine time_reference_julian(units, jref, ierr, message)
+  subroutine time_reference_julian(units, jref, ierr, message, whole_day, second_of_day)
 
     character(len=*), intent(in) :: units
     real(wp), intent(out) :: jref
     integer(i4b), intent(out) :: ierr
     character(*), intent(out) :: message
 
+    real(wp), optional, intent(out) :: whole_day, second_of_day
+
     character(len=1024) :: ref_date
     character(len=1024) :: units_lower
     character(len=1024) :: cmessage
-    integer(i4b) :: iy, im, id, ih
     integer(i4b) :: p
 
     ierr = 0
@@ -514,18 +550,7 @@ module time_windows_module
     ! isolate reference date from the units string
     ref_date = adjustl(units(p+5:))
 
-    ! accept ISO-8601 T separator
-    if(len_trim(ref_date) >= 11) then
-      if(ref_date(11:11) == "T" .or. ref_date(11:11) == "t") ref_date(11:11) = " "
-    endif
-
-    ! date_extractor expects an explicit time component
-    if(index(trim(ref_date), " ") == 0) then
-      ref_date = trim(ref_date)//" 00:00:00"
-    endif
-
-    call date_extractor(trim(ref_date), iy, im, id, ih)
-    call juldayss(iy, im, id, ih, jref, ierr, cmessage)
+    call parse_date_julian(trim(ref_date), jref, ierr, cmessage, whole_day, second_of_day)
 
     if(ierr/=0) then
       message=trim(message)//trim(cmessage)
@@ -552,7 +577,6 @@ module time_windows_module
     integer(i4b), intent(out) :: ierr
     character(*), intent(out) :: message
 
-    integer(i4b) :: iy,im,id,ih
     character(len=1024) :: cmessage
     real(wp) :: scale_to_days
 
@@ -565,13 +589,18 @@ module time_windows_module
     ierr=0; message="build_julian_axis/"
 
     ! extract reference date from the units string
-    call date_extractor(trim(units), iy, im, id, ih)
-    call juldayss(iy,im,id,ih, jref, ierr, cmessage)
+    call time_reference_julian(units, jref, ierr, cmessage)
     if(ierr/=0) then;  message=trim(message)//trim(cmessage); return; endif
 
     ! determine scaling factor to convert time_steps into days
     scale_to_days = time_units_to_days(units, ierr, cmessage)
     if(ierr/=0) then;  message=trim(message)//trim(cmessage); return; endif
+
+    ! Bounds must exist and be finite before calculating derivatives of the
+    ! axis or attempting a physical window match.
+    if (size(time_steps) == 0 .or. .not. all(ieee_is_finite(time_bounds))) then
+      ierr=1; message=trim(message)//"time bounds must be nonempty and finite"; return
+    endif
 
     ! build julian axis (units of days)
     allocate(jdate(size(time_steps)), stat=ierr)
@@ -583,12 +612,6 @@ module time_windows_module
     jdate_bounds = jref + time_bounds * scale_to_days
 
     ! define the timestep length in days
-    if (size(jdate) < 2) then
-      ierr = 1
-      message = trim(message)//"at least two time steps are required"
-      return
-    endif
-
     deltim_days = (time_bounds(2,1) - time_bounds(1,1)) * scale_to_days
 
     if (deltim_days <= 0._wp) then
@@ -682,6 +705,16 @@ module time_windows_module
 
   end function time_units_to_days
 
+  pure logical function supported_calendar(calendar)
+    character(len=*), intent(in) :: calendar
+    select case(trim(tolower_str(calendar)))
+      case("standard","gregorian","proleptic_gregorian")
+        supported_calendar=.true.
+      case default
+        supported_calendar=.false.
+    end select
+  end function supported_calendar
+
   pure function tolower_str(s) result(out)
     character(len=*), intent(in) :: s
     character(len=len(s)) :: out
@@ -699,43 +732,120 @@ module time_windows_module
 
   ! ----- helper: map start/end date strings to indices ---------------------------------
 
-  subroutine map_dates_to_indices(jdate, date_start, date_end, i_beg, i_end, ierr, message)
+  ! Only a small allowance for roundoff on the absolute Julian-day axis.
+  ! At contemporary dates eight ULPs are about 0.32 milliseconds, not a
+  ! fraction of a forcing step. Use the same allowance for observation matching.
+  pure real(wp) function time_boundary_tolerance(magnitude) result(tolerance)
+    real(wp), intent(in) :: magnitude
+    tolerance = 8._wp * spacing(max(1._wp, abs(magnitude)))
+  end function time_boundary_tolerance
 
-    real(wp), intent(in) :: jdate(:)
+  ! Parse Gregorian dates without dropping minutes/seconds or accepting
+  ! impossible dates. Timezone-free values use the input dataset's time basis.
+  subroutine parse_date_julian(date, jdate, ierr, message, whole_day, second_of_day)
+    character(len=*), intent(in) :: date
+    real(wp), intent(out) :: jdate
+    integer(i4b), intent(out) :: ierr
+    character(*), intent(out) :: message
+
+    real(wp), optional, intent(out) :: whole_day, second_of_day
+
+    character(len=:), allocatable :: d
+    integer(i4b) :: n, iy, im, id, ih, imin, ios, days_in_month(12)
+    real(wp) :: sec, total_seconds
+    character(len=*), parameter :: digits = "0123456789"
+
+    ierr=1; message="invalid Gregorian date: "//trim(date)
+    d=trim(adjustl(date)); n=len(d)
+    if(n<10) return
+    if(d(5:5)/="-" .or. d(8:8)/="-") return
+    if(verify(d(1:4)//d(6:7)//d(9:10),digits)/=0) return
+    read(d(1:4),*,iostat=ios) iy
+    if(ios/=0) return
+    read(d(6:7),*,iostat=ios) im
+    if(ios/=0) return
+    read(d(9:10),*,iostat=ios) id
+    if(ios/=0) return
+    ! The existing Julian-day/calendar utilities agree on Gregorian dates
+    ! from 1582-10-15 onward; earlier dates and non-Gregorian calendars are
+    ! not supported by this implementation.
+    if(iy<1582 .or. (iy==1582 .and. 100*im+id<1015)) return
+    if(im<1 .or. im>12) return
+    days_in_month=[31,28,31,30,31,30,31,31,30,31,30,31]
+    if(mod(iy,4)==0 .and. (mod(iy,100)/=0 .or. mod(iy,400)==0)) days_in_month(2)=29
+    if(id<1 .or. id>days_in_month(im)) return
+
+    ih=0; imin=0; sec=0._wp
+    if(n/=10) then
+      if(n/=16 .and. n<19) return
+      if(d(11:11)/=" " .and. d(11:11)/="T" .and. d(11:11)/="t") return
+      if(d(14:14)/=":") return
+      if(verify(d(12:13)//d(15:16),digits)/=0) return
+      read(d(12:13),*,iostat=ios) ih
+      if(ios/=0) return
+      read(d(15:16),*,iostat=ios) imin
+      if(ios/=0) return
+      if(n>=19) then
+        if(d(17:17)/=":" .or. verify(d(18:19),digits)/=0) return
+        if(n>19) then
+          if(n==20 .or. d(20:20)/=".") return
+          if(verify(d(21:),digits)/=0) return
+        endif
+        read(d(18:),*,iostat=ios) sec
+        if(ios/=0) return
+      endif
+      if(ih>23 .or. imin>59 .or. sec>=60._wp) return
+    endif
+
+    call juldayss(iy,im,id,0_i4b,jdate,ierr,message)
+    if(ierr/=0) return
+    total_seconds=3600._wp*ih+60._wp*imin+sec
+    if(present(whole_day)) whole_day=jdate
+    if(present(second_of_day)) second_of_day=total_seconds
+    jdate=jdate+total_seconds/86400._wp
+  end subroutine parse_date_julian
+
+  subroutine map_dates_to_indices(jdate_bounds, date_start, date_end, i_beg, i_end, ierr, message)
+
+    real(wp), intent(in) :: jdate_bounds(:,:)
     character(len=*), intent(in) :: date_start, date_end
     integer(i4b), intent(out) :: i_beg, i_end
     integer(i4b), intent(out) :: ierr
     character(*), intent(out) :: message
 
-    integer(i4b) :: iy,im,id,ih
-    real(wp) :: j_start, j_end
+    real(wp) :: j_start, j_end, tolerance
     character(len=1024) :: cmessage
 
-    ierr=0; message="map_dates_to_indices/"
+    ierr=0; message="map_dates_to_indices/"; i_beg=0; i_end=0
 
-    ! start date
-    call date_extractor(trim(date_start), iy,im,id,ih)
-    call juldayss(iy,im,id,ih, j_start, ierr, cmessage)
-    if(ierr/=0) then;  message=trim(message)//trim(cmessage); return; endif
+    call parse_date_julian(date_start,j_start,ierr,cmessage)
+    if(ierr/=0) then; message=trim(message)//"start "//trim(cmessage); return; endif
+    call parse_date_julian(date_end,j_end,ierr,cmessage)
+    if(ierr/=0) then; message=trim(message)//"end "//trim(cmessage); return; endif
 
-    ! end date
-    call date_extractor(trim(date_end), iy,im,id,ih)
-    call juldayss(iy,im,id,ih, j_end, ierr, cmessage)
-    if(ierr/=0) then;  message=trim(message)//trim(cmessage); return; endif
-
-    ! validate
-
-    if(j_start > j_end) then
-      ierr=1; message=trim(message)//"start date > end date"; return
+    if(j_start>=j_end) then
+      ierr=1; message=trim(message)//"start must be before end"; return
     endif
-
-    if(j_start < minval(jdate) .or. j_end > maxval(jdate)) then
+    tolerance=time_boundary_tolerance(maxval(abs(jdate_bounds)))
+    if(j_start<jdate_bounds(1,1)-tolerance .or. &
+       j_end>jdate_bounds(2,size(jdate_bounds,2))+tolerance) then
       ierr=1; message=trim(message)//"requested window outside forcing range"; return
     endif
 
-    ! get indices in jdate vector
-    i_beg = minloc(abs(jdate - j_start), 1)
-    i_end = minloc(abs(jdate - j_end  ), 1)
+    ! Physical [start,end): start equals the lower bound of the first
+    ! included interval; end equals the upper bound of the last included
+    ! interval. The internal indices remain inclusive and 1-based.
+    if(count(abs(jdate_bounds(1,:)-j_start)<=tolerance)/=1) then
+      ierr=1; message=trim(message)//"start must align with a forcing interval lower boundary"; return
+    endif
+    if(count(abs(jdate_bounds(2,:)-j_end)<=tolerance)/=1) then
+      ierr=1; message=trim(message)//"end must align with a forcing interval upper boundary"; return
+    endif
+    i_beg=findloc(abs(jdate_bounds(1,:)-j_start)<=tolerance,.true.,dim=1)
+    i_end=findloc(abs(jdate_bounds(2,:)-j_end)<=tolerance,.true.,dim=1)
+    if(i_beg>i_end) then
+      ierr=1; message=trim(message)//"window must contain at least one complete forcing interval"; return
+    endif
 
   end subroutine map_dates_to_indices
 
@@ -747,7 +857,7 @@ module time_windows_module
 
   subroutine map_qobs_eval_window(model_bounds, model_eval_beg, model_eval_end, &
                                   qobs_bounds, qobs_eval_beg, qobs_eval_end,    &
-                                  ierr, message)
+                                  model_index_offset, ierr, message)
 
     real(wp), intent(in) :: model_bounds(:,:)
     integer(i4b), intent(in) :: model_eval_beg
@@ -756,15 +866,13 @@ module time_windows_module
 
     integer(i4b), intent(out) :: qobs_eval_beg
     integer(i4b), intent(out) :: qobs_eval_end
+    integer(i4b), intent(out) :: model_index_offset
     integer(i4b), intent(out) :: ierr
     character(*), intent(out) :: message
 
     real(wp) :: eval_start
     real(wp) :: eval_end
-    real(wp) :: dt_model
     real(wp) :: tolerance
-    real(wp) :: offset
-    real(wp) :: aligned_bound
 
     integer(i4b) :: i
     integer(i4b) :: iModel
@@ -775,14 +883,12 @@ module time_windows_module
     eval_start = model_bounds(1,model_eval_beg)
     eval_end   = model_bounds(2,model_eval_end)
 
-    dt_model = model_bounds(2,model_eval_beg) - model_bounds(1,model_eval_beg)
-
-    tolerance = 1000._wp * epsilon(1._wp) * &
-                max(1._wp, maxval(abs(model_bounds)), maxval(abs(qobs_bounds)))
+    tolerance = time_boundary_tolerance(max(maxval(abs(model_bounds)), maxval(abs(qobs_bounds))))
 
     ! Find complete q_obs intervals contained in the model evaluation window.
     qobs_eval_beg = 0
     qobs_eval_end = 0
+    model_index_offset = 0
 
     do i = 1, size(qobs_bounds,2)
 
@@ -803,49 +909,37 @@ module time_windows_module
       return
     endif
 
-    ! Every selected q_obs interval must be composed of complete model intervals.
+    ! Every selected q_obs interval must be composed of complete model
+    ! intervals. Traverse the actual stored boundaries in order, rather
+    ! than estimating indices from a potentially rounded Julian-day dt.
+    iModel=model_eval_beg
     do i = qobs_eval_beg, qobs_eval_end
-
-      ! Check the lower q_obs bound against the corresponding stored model bound.
-      offset = (qobs_bounds(1,i) - eval_start) / dt_model
-      iModel = model_eval_beg + nint(offset)
-
-      if (iModel < model_eval_beg .or. iModel > model_eval_end) then
-        ierr = 1
-        message = trim(message)// &
-                  "q_obs interval boundaries fall outside model evaluation window"
-        return
+      do while(iModel<=model_eval_end)
+        if(model_bounds(1,iModel)>=qobs_bounds(1,i)-tolerance) exit
+        iModel=iModel+1
+      enddo
+      if(iModel>model_eval_end) then
+        ierr=1; message=trim(message)//"q_obs interval boundaries fall outside model evaluation window"; return
+      endif
+      if(abs(model_bounds(1,iModel)-qobs_bounds(1,i))>tolerance) then
+        ierr=1; message=trim(message)//"q_obs interval boundaries do not align with model time-step boundaries"; return
       endif
 
-      aligned_bound = model_bounds(1,iModel)
+      ! For equal-resolution axes, the observation index for a model index
+      ! is this constant offset. The coarser-resolution path does not use it.
+      if(i==qobs_eval_beg) model_index_offset=i-iModel
 
-      if (abs(qobs_bounds(1,i) - aligned_bound) > tolerance) then
-        ierr = 1
-        message = trim(message)// &
-                  "q_obs interval boundaries do not align with model time-step boundaries"
-        return
+      do while(iModel<=model_eval_end)
+        if(model_bounds(2,iModel)>=qobs_bounds(2,i)-tolerance) exit
+        iModel=iModel+1
+      enddo
+      if(iModel>model_eval_end) then
+        ierr=1; message=trim(message)//"q_obs interval boundaries fall outside model evaluation window"; return
       endif
-
-      ! Check the upper q_obs bound against the corresponding stored model bound.
-      offset = (qobs_bounds(2,i) - eval_start) / dt_model
-      iModel = model_eval_beg + nint(offset) - 1
-
-      if (iModel < model_eval_beg .or. iModel > model_eval_end) then
-        ierr = 1
-        message = trim(message)// &
-                  "q_obs interval boundaries fall outside model evaluation window"
-        return
+      if(abs(model_bounds(2,iModel)-qobs_bounds(2,i))>tolerance) then
+        ierr=1; message=trim(message)//"q_obs interval boundaries do not align with model time-step boundaries"; return
       endif
-
-      aligned_bound = model_bounds(2,iModel)
-
-      if (abs(qobs_bounds(2,i) - aligned_bound) > tolerance) then
-        ierr = 1
-        message = trim(message)// &
-                  "q_obs interval boundaries do not align with model time-step boundaries"
-        return
-      endif
-
+      iModel=iModel+1
     enddo
 
   end subroutine map_qobs_eval_window

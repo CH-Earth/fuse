@@ -9,7 +9,7 @@ MODULE PUT_PARAMS_MODULE
 
   contains
 
-  SUBROUTINE PUT_PARAMS(IPAR)
+  SUBROUTINE PUT_PARAMS(IPAR, physics_mode, solver)
   ! ---------------------------------------------------------------------------------------
   ! Creator:
   ! --------
@@ -26,10 +26,13 @@ MODULE PUT_PARAMS_MODULE
   USE metaparams, only: PNAME, PDESC, PUNIT             ! metadata for all model parameters
   USE metaparams, only: isBand                          ! logical flag to define vars with elevation dimension
   USE multibands, only: MBANDS, N_BANDS                 ! information for elevation bands
+  use info_types, only: differentiable_solver_config
   USE parextract_module                                 ! extract parameters
   USE handle_err_module, only: handle_err               ! handle NetCDF errors
   IMPLICIT NONE
   ! input
+  character(*), intent(in)              :: physics_mode
+  type(differentiable_solver_config), intent(in) :: solver
   INTEGER(I4B), INTENT(IN)               :: IPAR        ! parameter set index
   ! internal
   INTEGER(I4B)                           :: IERR,NCID   ! error code; NetCDF ID
@@ -64,7 +67,7 @@ MODULE PUT_PARAMS_MODULE
     if(.not.isBand(iVar))then
   
       ! extract parameter and write data
-      XPAR = PAREXTRACT(PNAME(IVAR)); APAR=XPAR ! get parameter PNAME(IVAR)
+      XPAR = PAREXTRACT(PNAME(IVAR), physics_mode, solver); APAR=XPAR ! get parameter PNAME(IVAR)
       IERR = NF_PUT_VAR1_REAL(NCID, IVAR_ID, INDX, APAR); CALL HANDLE_ERR(IERR)     ! write data
   
     ! elevation band parameters

@@ -26,10 +26,13 @@ integer(I4B), parameter ::  iopt_additive_e = 1001, &
                             iopt_intflwsome = 7002, &
                             iopt_rout_gamma = 8001, &
                             iopt_no_routing = 8002, &
+                            iopt_rout_lognm = 8003, &
                             iopt_no_snowmod = 8501, &
                             iopt_temp_index = 8502, &
                             iopt_no_intrcep = 8601, &
-                            iopt_gr5h_intrc = 8602
+                            iopt_gr5h_intrc = 8602, &
+                            iopt_topmodel_q = 8701, &
+                            iopt_direct_qbs = 8702
 ! ---
 integer(I4B), parameter ::  iopt_TENS1A = 9001, &
                             iopt_TENS1B = 9002, &
@@ -42,6 +45,13 @@ integer(I4B), parameter ::  iopt_TENS1A = 9001, &
                             iopt_WATR_2 = 9009
 ! ------------------------------------------
 contains
+! ------------------------------------------
+pure logical function sac_percolation_compatible(arch2) result(compatible)
+! SAC lower-zone demand requires a finite physical storage capacity.
+! MAXWATR_2 is only a reference scale for unlimited groundwater.
+integer(I4B), intent(in) :: arch2
+compatible = (arch2 == iopt_tens2pll_2 .or. arch2 == iopt_fixedsiz_2)
+end function sac_percolation_compatible
 ! ------------------------------------------
 elemental function desc_str2int(name)result(res)
 ! Purpose: Converts a string description into its corresponding integer value.
@@ -71,11 +81,14 @@ case("rootweight"); res = iopt_rootweight
 case("intflwnone"); res = iopt_intflwnone
 case("intflwsome"); res = iopt_intflwsome
 case("rout_gamma"); res = iopt_rout_gamma
+case("rout_lognm"); res = iopt_rout_lognm
 case("no_routing"); res = iopt_no_routing
 case("no_snowmod"); res = iopt_no_snowmod
 case("temp_index"); res = iopt_temp_index
 case("no_intrcep"); res = iopt_no_intrcep
 case("gr5h_intrc"); res = iopt_gr5h_intrc
+case("topmodel_q"); res = iopt_topmodel_q
+case("direct_qbs"); res = iopt_direct_qbs
 case("TENS1B");  res = iopt_TENS1B
 case("TENS_1");  res = iopt_TENS_1
 case("FREE_1");  res = iopt_FREE_1
@@ -125,11 +138,14 @@ case(iopt_rootweight); res = "rootweight"
 case(iopt_intflwnone); res = "intflwnone"
 case(iopt_intflwsome); res = "intflwsome"
 case(iopt_rout_gamma); res = "rout_gamma"
+case(iopt_rout_lognm); res = "rout_lognm"
 case(iopt_no_routing); res = "no_routing"
 case(iopt_no_snowmod); res = "no_snowmod"
 case(iopt_temp_index); res = "temp_index"
 case(iopt_no_intrcep); res = "no_intrcep"
 case(iopt_gr5h_intrc); res = "gr5h_intrc"
+case(iopt_topmodel_q); res = "topmodel_q"
+case(iopt_direct_qbs); res = "direct_qbs"
 case default;      res = "UNDFND"
 endselect
 ! End procedure here

@@ -124,9 +124,11 @@ contains
    CASE(iopt_topmdexp_2,iopt_unlimpow_2) ! topmodel options
     MPAR=MPAR+1; LPARAM(MPAR)%PARNAME = 'MAXWATR_2'  ! maximum total storage in layer2 (mm)
     MPAR=MPAR+1; LPARAM(MPAR)%PARNAME = 'BASERTE  '  ! baseflow rate (mm day-1)
-    MPAR=MPAR+1; LPARAM(MPAR)%PARNAME = 'LOGLAMB  '  ! mean value of the log-transformed topographic index (m)
-    MPAR=MPAR+1; LPARAM(MPAR)%PARNAME = 'TISHAPE  '  ! shape parameter for the topo index Gamma distribution (-)
-    ! (add extra paramater for the power-law transmissivity profile)
+    ! TOPMODEL runoff still needs the index distribution with direct baseflow.
+    IF (SMODL%iQBSAT /= iopt_direct_qbs .OR. SMODL%iQSURF == iopt_tmdl_param) THEN
+      MPAR=MPAR+1; LPARAM(MPAR)%PARNAME = 'LOGLAMB  '  ! mean value of the log-transformed topographic index (m)
+      MPAR=MPAR+1; LPARAM(MPAR)%PARNAME = 'TISHAPE  '  ! shape parameter for the topo index Gamma distribution (-)
+    ENDIF
     IF (SMODL%iARCH2.EQ.iopt_unlimpow_2) THEN ! (power-law transmissivity profile)
      MPAR=MPAR+1; LPARAM(MPAR)%PARNAME = 'QB_POWR  '  ! baseflow exponent (-)
     ENDIF
@@ -204,12 +206,12 @@ contains
   ! (10) TIME DELAY IN RUNOFF
   ! ---------------------------------------------------------------------------------------
   SELECT CASE(SMODL%iQ_TDH)
-   CASE(iopt_rout_gamma) ! use a Gamma distribution with shape parameter = 2.5
+   CASE(iopt_rout_gamma, iopt_rout_lognm)
     MPAR=MPAR+1; LPARAM(MPAR)%PARNAME = 'TIMEDELAY'  ! time delay in runoff
    CASE(iopt_no_routing) ! no routing
     ! (no additional parameters when there is no time delay in runoff)
    CASE DEFAULT       ! check for errors
-    print *, "SMODL%iQ_TDH must be either iopt_rout_gamma or iopt_no_routing"
+    print *, "SMODL%iQ_TDH must be rout_gamma, rout_lognm or no_routing"
     STOP
   END SELECT
   ! ---------------------------------------------------------------------------------------

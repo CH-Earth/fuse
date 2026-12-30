@@ -24,9 +24,9 @@ contains
   real(real32), intent(out) :: xout(nspat1, nspat2, numtim)
 
   ! ---------------------------------------------------------------------------------------
-  ! the length of the temporal dimension of the state variables (domain%state and MBANDS_VAR_4d)
-  ! is greater by one time step, so only keeping first numtim time steps, i.e. not writing
-  ! last value the output file
+  ! the length of the temporal dimension of the state variables (domain%state)
+  ! is greater by one time step. Output the end state of each interval,
+  ! omitting the initial state at index 1.
   
   SELECT CASE (TRIM(VARNAME))
   
@@ -36,17 +36,17 @@ contains
    CASE ('pet')        ; xout = real(domain%force(:,:,1:numtim)%PET ,        kind=real32) 
    
    ! extract model states
-   CASE ('tens_1')     ; xout = real(domain%state(:,:,1:numtim)%TENS_1 ,     kind=real32)
-   CASE ('tens_1a')    ; xout = real(domain%state(:,:,1:numtim)%TENS_1A,     kind=real32) 
-   CASE ('tens_1b')    ; xout = real(domain%state(:,:,1:numtim)%TENS_1B,     kind=real32) 
-   CASE ('free_1')     ; xout = real(domain%state(:,:,1:numtim)%FREE_1 ,     kind=real32)
-   CASE ('watr_1')     ; xout = real(domain%state(:,:,1:numtim)%WATR_1 ,     kind=real32)
-   CASE ('tens_2')     ; xout = real(domain%state(:,:,1:numtim)%TENS_2 ,     kind=real32)
-   CASE ('free_2')     ; xout = real(domain%state(:,:,1:numtim)%FREE_2 ,     kind=real32)
-   CASE ('free_2a')    ; xout = real(domain%state(:,:,1:numtim)%FREE_2A,     kind=real32) 
-   CASE ('free_2b')    ; xout = real(domain%state(:,:,1:numtim)%FREE_2B,     kind=real32) 
-   CASE ('watr_2')     ; xout = real(domain%state(:,:,1:numtim)%WATR_2 ,     kind=real32)
-   CASE ('swe_tot')    ; xout = real(domain%state(:,:,1:numtim)%swe_tot,     kind=real32) 
+   CASE ('tens_1')     ; xout = real(domain%state(:,:,2:numtim+1)%TENS_1 ,     kind=real32)
+   CASE ('tens_1a')    ; xout = real(domain%state(:,:,2:numtim+1)%TENS_1A,     kind=real32)
+   CASE ('tens_1b')    ; xout = real(domain%state(:,:,2:numtim+1)%TENS_1B,     kind=real32)
+   CASE ('free_1')     ; xout = real(domain%state(:,:,2:numtim+1)%FREE_1 ,     kind=real32)
+   CASE ('watr_1')     ; xout = real(domain%state(:,:,2:numtim+1)%WATR_1 ,     kind=real32)
+   CASE ('tens_2')     ; xout = real(domain%state(:,:,2:numtim+1)%TENS_2 ,     kind=real32)
+   CASE ('free_2')     ; xout = real(domain%state(:,:,2:numtim+1)%FREE_2 ,     kind=real32)
+   CASE ('free_2a')    ; xout = real(domain%state(:,:,2:numtim+1)%FREE_2A,     kind=real32)
+   CASE ('free_2b')    ; xout = real(domain%state(:,:,2:numtim+1)%FREE_2B,     kind=real32)
+   CASE ('watr_2')     ; xout = real(domain%state(:,:,2:numtim+1)%WATR_2 ,     kind=real32)
+   CASE ('swe_tot')    ; xout = real(domain%state(:,:,2:numtim+1)%swe_tot,     kind=real32)
    
    ! extract model fluxes
    CASE ('eff_ppt')    ; xout = real(domain%flux(:,:,1:numtim)%EFF_PPT    , kind=real32)
@@ -91,11 +91,17 @@ contains
    ! extract information on numerical solution (shared in MODULE model_numerix)
    ! TODO: Check the need for this -- broadcasting scalars to the 3-d field
    CASE ('num_funcs')  ; xout = real(NUM_FUNCS    , kind=real32)
+     where (domain%flux(:,:,1:numtim)%soil_steps>=0) xout=real(domain%flux(:,:,1:numtim)%soil_rhs,real32)
    CASE ('numjacobian'); xout = real(NUM_JACOBIAN , kind=real32)
+     where (domain%flux(:,:,1:numtim)%soil_steps>=0) xout=real(domain%flux(:,:,1:numtim)%soil_jac,real32)
    CASE ('sub_accept') ; xout = real(NUMSUB_ACCEPT, kind=real32)
+     where (domain%flux(:,:,1:numtim)%soil_steps>=0) xout=real(domain%flux(:,:,1:numtim)%soil_steps,real32)
    CASE ('sub_reject') ; xout = real(NUMSUB_REJECT, kind=real32)
+     where (domain%flux(:,:,1:numtim)%soil_steps>=0) xout=real(domain%flux(:,:,1:numtim)%soil_errors,real32)
    CASE ('sub_noconv') ; xout = real(NUMSUB_NOCONV, kind=real32)
+     where (domain%flux(:,:,1:numtim)%soil_steps>=0) xout=real(domain%flux(:,:,1:numtim)%soil_failures,real32)
    CASE ('max_iterns') ; xout = real(MAXNUM_ITERNS, kind=real32)
+     where (domain%flux(:,:,1:numtim)%soil_steps>=0) xout=real(domain%flux(:,:,1:numtim)%soil_max_iter,real32)
 
    ! default
    case default;         xout = NA_VALUE_SP 

@@ -91,55 +91,53 @@ contains
   ! --------
   ! Identify lower and upper bounds for the vector of model states
   ! ---------------------------------------------------------------------------------------
-  USE model_numerix                                     ! model numerix
   IMPLICIT NONE
   ! input/output
   type(fuse_work), intent(in)            :: fuseStruct  ! fuse work structure
   real(wp), dimension(:), intent(out)    :: lower       ! lower bound for states
   real(wp), dimension(:), intent(out)    :: upper       ! upper bound for states
   ! internal
-  REAL(WP)                               :: XMIN        ! very small number
   INTEGER(I4B)                           :: ISTT        ! loop through model states
   ! ---------------------------------------------------------------------------------------
   associate(MPARAM => fuseStruct%par%param_adjust, &        ! adjuustable model parameters
             DPARAM => fuseStruct%par%param_derive)          ! derived model parameters
   ! ---------------------------------------------------------------------------------------
-  XMIN=FRACSTATE_MIN ! used to avoid zero derivatives
+  ! Zero is the physical lower bound for water-depth stores.
   ! ---------------------------------------------------------------------------------------
   ! loop through model states
   DO ISTT=1,NSTATE
    SELECT CASE(CSTATE(ISTT)%iSNAME)
     ! upper tanks
     CASE (iopt_TENS1A)
-      lower(ISTT) = XMIN*DPARAM%MAXTENS_1A
+      lower(ISTT) = 0._wp
       upper(ISTT) =      DPARAM%MAXTENS_1A
     CASE (iopt_TENS1B)
-      lower(ISTT) = XMIN*DPARAM%MAXTENS_1B
+      lower(ISTT) = 0._wp
       upper(ISTT) =      DPARAM%MAXTENS_1B
     CASE (iopt_TENS_1)
-      lower(ISTT) = XMIN*DPARAM%MAXTENS_1
+      lower(ISTT) = 0._wp
       upper(ISTT) =      DPARAM%MAXTENS_1
     CASE (iopt_FREE_1)
-      lower(ISTT) = XMIN*DPARAM%MAXFREE_1
+      lower(ISTT) = 0._wp
       upper(ISTT) =      DPARAM%MAXFREE_1
     CASE (iopt_WATR_1)
-      lower(ISTT) = XMIN*MPARAM%MAXWATR_1
+      lower(ISTT) = 0._wp
       upper(ISTT) =      MPARAM%MAXWATR_1
     ! lower tanks
     CASE (iopt_TENS_2)
-      lower(ISTT) = XMIN*DPARAM%MAXTENS_2
+      lower(ISTT) = 0._wp
       upper(ISTT) =      DPARAM%MAXTENS_2
     CASE (iopt_FREE2A)
-      lower(ISTT) = XMIN*DPARAM%MAXFREE_2A
+      lower(ISTT) = 0._wp
       upper(ISTT) =      DPARAM%MAXFREE_2A
     CASE (iopt_FREE2B)
-      lower(ISTT) = XMIN*DPARAM%MAXFREE_2B
+      lower(ISTT) = 0._wp
       upper(ISTT) =      DPARAM%MAXFREE_2B
     CASE (iopt_WATR_2)
       ! *** SET LOWER LIMITS ***
       IF (SMODL%iARCH2.NE.iopt_topmdexp_2) THEN
        ! enforce lower limit
-       lower(ISTT) = XMIN*MPARAM%MAXWATR_2
+       lower(ISTT) = 0._wp
       ELSE
        ! MPARAM%MAXWATR_2 is just a scaling parameter, but don't allow stupid values
        lower(ISTT) = -MPARAM%MAXWATR_2*10._wp

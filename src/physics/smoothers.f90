@@ -1,8 +1,14 @@
 module smoothers
+  use nrtype, only: wp
 
   implicit none
 
   private
+  ! Dimensionless trial width for the differentiable two-store configuration.
+  real(wp), parameter, public :: power_eps = 1.e-6_wp
+  ! KK radicand for evaporation: sqrt(evap_eps)/2 = 0.001 at the corner.
+  real(wp), parameter, public :: evap_eps = 4.e-6_wp
+  public :: smooth_power, smooth_fraction
   public:: sigmoid,dsigmoid
   public:: LOGISMOOTH
   public:: smoother
@@ -12,6 +18,55 @@ module smoothers
   public:: sclamp,dsclamp
 
 contains
+
+  ! Factorized softplus power for x >= 0, p > 0, eps > 0.
+  ! eps is the unnormalized softplus value at zero (tau*log(2)).
+  ! No upper clamp: groundwater may exceed its reference scale.
+  ! Solver trial inputs must respect the physical nonnegative domain.
+  ! dfdp is the direct exponent partial at fixed x and eps.
+  pure elemental subroutine smooth_power(x, p, eps, f, dfdx, dfdp)
+    use nrtype, only: wp
+    implicit none
+    real(wp), intent(in) :: x, p, eps
+    real(wp), intent(out) :: f, dfdx
+    real(wp), intent(out), optional :: dfdp
+    real(wp) :: tau, q, s, s1, ratio, factor, elasticity
+
+    tau = eps/log(2._wp)
+    ! Stable softplus on the physical domain: avoid exp(x/tau).
+    q = exp(-x/tau)
+    s = x + tau*log(1._wp + q)
+    s1 = 1._wp + tau*log(1._wp + exp(-1._wp/tau))
+    ratio = s/s1
+    factor = ratio**(p - 1._wp)
+    f = x*factor
+    ! x*s'(x)/s(x), bounded in [0,1] on the physical domain.
+    elasticity = (x/s)/(1._wp + q)
+    dfdx = factor*(1._wp + (p - 1._wp)*elasticity)
+    if (present(dfdp)) dfdp = f*log(ratio)
+  end subroutine smooth_power
+
+  ! Normalized Kavetski--Kuczera (2007) approximation of min(z,1).
+  ! K(x) = smax(x,0,eps), f = 1 - K(1-z)/K(1), z >= 0, eps > 0.
+  ! As for snowmelt, eps is the term under the square root.
+  pure elemental subroutine smooth_fraction(z, eps, f, dfdz, dfdeps)
+    real(wp), intent(in) :: z, eps
+    real(wp), intent(out) :: f, dfdz
+    real(wp), intent(out), optional :: dfdeps
+    real(wp) :: d, r, r1, denom, twice_k
+
+    d = 1._wp - z
+    r = sqrt(d*d + eps)
+    r1 = sqrt(1._wp + eps)
+    ! Rationalize the difference K(1)-K(d) to retain tiny dry fluxes.
+    denom = z + r1 + r
+    f = 2._wp*z/denom
+
+    ! K'(d) = K(d)/r. Avoid cancellation in d+r above capacity.
+    twice_k = 2._wp*max(d,0._wp) + eps/(r + abs(d))
+    dfdz = twice_k/((1._wp + r1)*r)
+    if (present(dfdeps)) dfdeps = -0.5_wp*f*(1._wp/r1 + 1._wp/r)/denom
+  end subroutine smooth_fraction
 
   ! ---------------------------------------------------------------------------------------
   ! ---------------------------------------------------------------------------------------

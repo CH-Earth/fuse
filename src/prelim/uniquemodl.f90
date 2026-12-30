@@ -38,9 +38,11 @@ contains
   INTEGER(I4B)                           :: ISW_QPERC   ! loop thru percolation
   INTEGER(I4B)                           :: ISW_ESOIL   ! loop thru evaporation
   INTEGER(I4B)                           :: ISW_QINTF   ! loop thru interflow
+  INTEGER(I4B)                           :: routing_pass
   INTEGER(I4B)                           :: ISW_Q_TDH   ! loop thru time delay options
   INTEGER(I4B)                           :: ISW_SNOWM   ! loop thru snow model options
   INTEGER(I4B)                           :: ISW_INTRC   ! loop thru interception options
+  INTEGER(I4B)                           :: ISW_QBSAT   ! reference baseflow
   ! Start procedure here
   !err=0; message="UNIQUEMODL/ok"
   ! ---------------------------------------------------------------------------------------
@@ -75,12 +77,15 @@ contains
   ! time delay in runoff
   LIST_Q_TDH(1)%MCOMPONENT = 'rout_gamma' ! use a Gamma distribution with shape parameter = 2.5
   LIST_Q_TDH(2)%MCOMPONENT = 'no_routing' ! no routing
+  LIST_Q_TDH(3)%MCOMPONENT = 'rout_lognm' ! lognormal travel times
   ! snow model switch
   LIST_SNOWM(1)%MCOMPONENT = 'no_snowmod' ! no snow model
   LIST_SNOWM(2)%MCOMPONENT = 'temp_index' ! temperature index snow model
   ! interception
   LIST_INTRC(1)%MCOMPONENT = 'no_intrcep' ! no interception store
   LIST_INTRC(2)%MCOMPONENT = 'gr5h_intrc' ! gr5h interception store
+  LIST_QBSAT(1)%MCOMPONENT = 'topmodel_q' ! original calculation
+  LIST_QBSAT(2)%MCOMPONENT = 'direct_qbs' ! BASERTE at MAXWATR_2
   ! ---------------------------------------------------------------------------------------
   ! (2) LOOP THROUGH MODEL COMPONENTS AND DEFINE A SET OF UNIQUE MODELS
   ! ---------------------------------------------------------------------------------------
@@ -94,12 +99,16 @@ contains
   ! g) define interflow method
   ! h) define time delay in runoff
   ICOUNT = 0 ! initialize counter
+! Append lognormal models after both existing QBSAT groups to preserve model IDs.
+DO routing_pass=1,2
+ DO ISW_QBSAT=1,SIZE(LIST_QBSAT)
   ! loop through interception options
   DO ISW_INTRC = 1, SIZE(LIST_INTRC)
    ! loop through snow model options
    DO ISW_SNOWM=1,SIZE(LIST_SNOWM)
     ! (loop through time delay options)
     DO ISW_Q_TDH=1,SIZE(LIST_Q_TDH)
+     IF ((routing_pass == 2) .NEQV. (ISW_Q_TDH == 3)) CYCLE
      ! (loop through interflow options)
      DO ISW_QINTF=1,SIZE(LIST_QINTF)
       ! (loop through evaporation options)
@@ -110,6 +119,8 @@ contains
         DO ISW_QSURF=1,SIZE(LIST_QSURF)
          ! (loop through lower-layer architecture options)
          DO ISW_ARCH2=1,SIZE(LIST_ARCH2)
+          IF (LIST_QBSAT(ISW_QBSAT)%MCOMPONENT == 'direct_qbs' .AND. &
+              LIST_ARCH2(ISW_ARCH2)%MCOMPONENT /= 'unlimpow_2') CYCLE
           ! (loop through upper-layer architecture options)
           DO ISW_ARCH1=1,SIZE(LIST_ARCH1)
            ! (loop through rainfall error options)
@@ -132,6 +143,7 @@ contains
              AMODL(ICOUNT)%iQINTF = desc_str2int(LIST_QINTF(ISW_QINTF)%MCOMPONENT)
              AMODL(ICOUNT)%iQ_TDH = desc_str2int(LIST_Q_TDH(ISW_Q_TDH)%MCOMPONENT)
              AMODL(ICOUNT)%iSNOWM = desc_str2int(LIST_SNOWM(ISW_SNOWM)%MCOMPONENT)
+             AMODL(ICOUNT)%iQBSAT = desc_str2int(LIST_QBSAT(ISW_QBSAT)%MCOMPONENT)
              AMODL(ICOUNT)%iINTRC = desc_str2int(LIST_INTRC(ISW_INTRC)%MCOMPONENT)
              !write(*,'(i3,1x,7(a10,1x))') icount, amodl(icount)
             ELSE
@@ -149,6 +161,8 @@ contains
     END DO  ! Q_TDH
    END DO ! SNOWM
   END DO ! INTRC
+ END DO ! QBSAT
+END DO ! routing_pass
   ! ---------------------------------------------------------------------------------------
   NMOD = ICOUNT
   !pause

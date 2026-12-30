@@ -34,6 +34,8 @@ contains
   ! routines and are copied into the explicit FUSE data structures
   ! (info, work, and domain) during setup.
   USE model_defn, only: NSTATE             ! number of state variables
+  use model_defn, only: SMODL
+  use model_defnames, only: iopt_temp_index
   USE multiparam, only: NUMPAR             ! number of paramters for the current model
   USE multiparam, only: LPARAM             ! list of model parameters
   USE multiparam, only: MAXN               ! maximum number of function evaluations in SCE -- used for NUMPSET
@@ -72,8 +74,19 @@ contains
   if (err/=0)then; message=trim(message)//trim(cmessage); err=20; return; endif
 
   ! Identify a single model: FMODEL_ID is read from the control file and used to build string for zDecisions
-  CALL SELECTMODL(FMODEL_ID, ERR=ERR, MESSAGE=CMESSAGE) ! FMODEL_ID is intent(in)
+  CALL SELECTMODL(FMODEL_ID, info%config%physics_mode, ERR=ERR, MESSAGE=CMESSAGE) ! FMODEL_ID is intent(in)
   if (err/=0)then; message=trim(message)//trim(cmessage); err=20; return; endif
+
+  ! Validate the physics pathway before allocating work or creating output files.
+  call validate_physics_mode(info, err, cmessage)
+  if (err/=0)then; message=trim(message)//trim(cmessage); return; endif
+
+  ! Preserve the common reader's historical tolerance. Enforce the stricter
+  ! existing snow-kernel requirement only for active differentiable snow.
+  if (info%config%physics_mode == "differentiable" .and. SMODL%iSNOWM == iopt_temp_index) then
+    call validate_diff_snow_band_areas(info, domain, err, cmessage)
+    if (err/=0)then; message=trim(message)//trim(cmessage); return; endif
+  endif
 
   ! Define list of states and fluxes for the current model
   ! NOTE: these definitions are global, so OK to be stored in a shared module
@@ -109,9 +122,9 @@ contains
   info%config%nSets = NUMPSET
 
   ! define NetCDF files
-  CALL DEF_PARAMS(info%config%nSets)  ! define model parameters
+  CALL DEF_PARAMS(info%config%nSets, info%config%physics_mode, info%config%diff_solver)  ! define model parameters
   CALL DEF_OUTPUT(info, domain)       ! define model output time series (nPar used for parameter derivatives)
-  CALL DEF_SSTATS()                   ! define summary statistics (REDEF)
+  CALL DEF_SSTATS(info%config%diff_solver%backend)                   ! define summary statistics (REDEF)
 
   ! get parameter bounds and random numbers
   ALLOCATE(APAR(NUMPAR),BL(NUMPAR),BU(NUMPAR))
@@ -126,5 +139,93 @@ contains
   end associate
 
   end subroutine setup_model_definition
+
+  subroutine validate_physics_mode(info, err, message)
+    use model_defn, only: SMODL
+    use model_defnames
+    use fuse_globaldata, only: isPrint
+    type(fuse_info), intent(in) :: info
+    integer(i4b), intent(out) :: err
+    character(*), intent(out) :: message
+
+    err = 20
+    message = "validate_physics_mode/"
+    ! Apply the same structural compatibility rule to both physics paths.
+    ! Keep the historical enumeration in UNIQUEMODL/SELECTMODL unchanged.
+    if (SMODL%iQPERC == iopt_perc_lower) then
+      if (.not. sac_percolation_compatible(SMODL%iARCH2)) then
+        message=trim(message)//"SAC percolation (perc_lower) requires a finite-capacity groundwater reservoir "// &
+                "(tens2pll_2 or fixedsiz_2); got "//trim(desc_int2str(SMODL%iARCH2))
+        return
+      endif
+    endif
+    select case (info%config%physics_mode)
+    case ("original")
+      ! Preserve the original solver family and existing decision combinations.
+    case ("differentiable")
+      ! Both soil backends share the forcing interval limit and structure.
+      if (info%config%diff_solver%max_timestep_minutes/(24._wp*60._wp) < info%time%deltim_days) then
+        message=trim(message)//"differentiable physics requires max timestep >= forcing interval"
+        return
+      endif
+      ! Initial conservative allowlist: the audited two-store Jacobian.
+      if (SMODL%iARCH1 /= iopt_onestate_1 .or. SMODL%iARCH2 /= iopt_unlimpow_2) then
+        message=trim(message)//"differentiable physics requires onestate_1 and unlimpow_2"
+        return
+      endif
+      if (SMODL%iQSURF /= iopt_arno_x_vic .or. SMODL%iQPERC /= iopt_perc_w2sat) then
+        message=trim(message)//"differentiable physics requires arno_x_vic and perc_w2sat"
+        return
+      endif
+      if (SMODL%iESOIL /= iopt_sequential .or. SMODL%iQINTF /= iopt_intflwnone) then
+        message=trim(message)//"differentiable physics requires sequential and intflwnone"
+        return
+      endif
+      if (SMODL%iINTRC /= iopt_no_intrcep) then
+        message=trim(message)//"differentiable physics requires no_intrcep"
+        return
+      endif
+      if (SMODL%iRFERR /= iopt_multiplc_e) then
+        message=trim(message)//"differentiable physics currently requires multiplc_e"
+        return
+      endif
+    case default
+      message=trim(message)//"unknown physics mode: "//info%config%physics_mode
+      return
+    end select
+    err = 0
+    if (isPrint) print '(A)', "Physics mode = "//trim(info%config%physics_mode)
+    if (isPrint.and.info%config%physics_mode=="differentiable") &
+      print '(A)', "Soil solver = "//trim(info%config%diff_solver%backend)
+  end subroutine validate_physics_mode
+
+  ! Band areas are invariant over all time steps and calibration trials.
+  ! Check the same unmasked land units used by the snow kernel before any
+  ! parameter or time-series file is created. Do not normalize the input.
+  subroutine validate_diff_snow_band_areas(info, domain, err, message)
+    use update_swe_diff_module, only: DIFF_SNOW_AF_TOL
+    type(fuse_info), intent(in) :: info
+    type(domain_data), intent(in) :: domain
+    integer(i4b), intent(out) :: err
+    character(*), intent(out) :: message
+    integer(i4b) :: i,j
+    real(wp) :: afsum
+
+    err = 0
+    message = ''
+    do j=1,info%space%ny_local
+      do i=1,info%space%nx_local
+        if (domain%elev_mask(i,j)) cycle
+        afsum = sum(domain%bands_info(i,j,:)%AF)
+        if (abs(afsum-1._wp) > DIFF_SNOW_AF_TOL) then
+          err = 20
+          write(message,'(a,i0,a,i0,a,es24.16e3,a,es12.4e3)') &
+            'differentiable snow area fractions: (i,j)=(', i, ',', info%space%y_start_global+j-1, &
+            ') sum=', afsum, ' tol=', DIFF_SNOW_AF_TOL
+          return
+        endif
+      enddo
+    enddo
+  end subroutine validate_diff_snow_band_areas
 
 end module setup_model_definition_MODULE
