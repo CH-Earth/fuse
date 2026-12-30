@@ -21,10 +21,12 @@ program qbsat_unit
   character(16) :: old_names(size(lparam))
 
   call uniquemodl(nmod)
-  if (ndec/=11 .or. nmod/=6336) error stop 'model catalogue size'
+  if (ndec/=11 .or. nmod/=9504) error stop 'model catalogue size'
   if (any(amodl(:4992)%iqbsat/=iopt_topmodel_q)) error stop 'original model indices'
-  if (any(amodl(4993:nmod)%iqbsat/=iopt_direct_qbs)) error stop 'direct indices'
-  if (any(amodl(4993:nmod)%iarch2/=iopt_unlimpow_2)) error stop 'direct architecture'
+  if (any(amodl(4993:6336)%iqbsat/=iopt_direct_qbs)) error stop 'direct indices'
+  if (any(amodl(6337:8832)%iqbsat/=iopt_topmodel_q)) error stop 'lognormal TOPMODEL indices'
+  if (any(amodl(8833:nmod)%iqbsat/=iopt_direct_qbs)) error stop 'lognormal direct indices'
+  if (any(amodl(:nmod)%iqbsat==iopt_direct_qbs .and. amodl(:nmod)%iarch2/=iopt_unlimpow_2)) error stop 'direct architecture'
   if (desc_int2str(iopt_topmodel_q)/='topmodel_q' .or. desc_int2str(iopt_direct_qbs)/='direct_qbs') error stop 'names'
   solution_method=1
   temporal_error_control=1
@@ -47,6 +49,10 @@ program qbsat_unit
     if (.not.(original > 0 .and. original < mparam%baserte)) error stop 'default rate'
     call near(original,3._wp*0.05_wp/dparam%powlamb**2)
     if (id>4992 .or. index(name,'_QBSAT-1')==0) error stop 'original model name'
+    call configure('topmodel_q',routing='rout_lognm')
+    if (smodl%modix<=6336 .or. numpar/=nold .or. any(lparam%parname/=old_names)) error stop 'lognormal parameters'
+    call configure('direct_qbs',routing='rout_lognm')
+    if (smodl%modix<=8832 .or. count(lparam%parname=='TIMEDELAY')/=1) error stop 'lognormal direct routing'
     call configure('direct_qbs','tmdl_param')
     if (count(lparam%parname=='LOGLAMB')/=1 .or. count(lparam%parname=='TISHAPE')/=1) error stop 'runoff parameters'
     if (.not.(dparam%powlamb>0)) error stop 'runoff index'
@@ -105,20 +111,22 @@ contains
     if (numpar/=nold .or. any(lparam%parname/=old_names)) error stop 'default parameters'
     if (dparam%qbsat/=original) error stop 'default changed'
   end subroutine
-  subroutine configure(choice,runoff,arch,reject,duplicate,repeat_key)
+  subroutine configure(choice,runoff,arch,reject,duplicate,repeat_key,routing)
     character(*),intent(in) :: choice
-    character(*),optional,intent(in) :: runoff,arch
+    character(*),optional,intent(in) :: runoff,arch,routing
     logical,optional,intent(in) :: reject,duplicate,repeat_key
-    character(10) :: lower,surface
+    character(10) :: lower,surface,delay
     character(512) :: message
     integer :: u,err
+    delay='rout_gamma'
+    if (present(routing)) delay=routing
     lower='unlimpow_2'
     surface='arno_x_vic'
     if (present(runoff)) surface=runoff
     if (present(arch)) lower=arch
     open(newunit=u,file='decisions.txt',status='replace')
     write(u,'(a)') '(a10,1x,a5)','additive_e RFERR','onestate_1 ARCH1',lower//' ARCH2',surface//' QSURF', &
-      'perc_w2sat QPERC','sequential ESOIL','intflwnone QINTF','rout_gamma Q_TDH','no_snowmod SNOWM'
+      'perc_w2sat QPERC','sequential ESOIL','intflwnone QINTF',delay//' Q_TDH','no_snowmod SNOWM'
     if (present(repeat_key)) then
       write(u,'(a)') 'topmodel_q QBSAT'
     else
@@ -138,6 +146,7 @@ contains
       error stop 'selection failed'
     end if
     if (amodl(smodl%modix)%iqbsat/=smodl%iqbsat) error stop 'model index mismatch'
+    if (amodl(smodl%modix)%iq_tdh/=smodl%iq_tdh) error stop 'routing index mismatch'
     call assign_par()
     call par_derive(work%par)
   end subroutine

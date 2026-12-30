@@ -269,6 +269,8 @@ write_controls <- function(work, implementation, basin, theta, input, config, of
 
   # Same model structure and solver method in both implementations.
   decisions <- read_lines(file.path(config$template_root, "fuse_v2", "fuse_zDecisions_2.txt"))
+  # Keep the historical gamma comparison independent of the v2 example.
+  decisions[9] <- sub("^rout_lognm Q_TDH", "rout_gamma Q_TDH", decisions[9])
   require_that(identical(substr(decisions[2:11], 1, 10), anchor), "Anchor decisions changed")
   require_that(substr(decisions[12], 1, 16) == "topmodel_q QBSAT", "Expected QBSAT after INTRC")
   if (!is.null(config$decisions)) {

@@ -206,12 +206,12 @@ contains
   ! (10) TIME DELAY IN RUNOFF
   ! ---------------------------------------------------------------------------------------
   SELECT CASE(SMODL%iQ_TDH)
-   CASE(iopt_rout_gamma) ! use a Gamma distribution with shape parameter = 2.5
+   CASE(iopt_rout_gamma, iopt_rout_lognm)
     MPAR=MPAR+1; LPARAM(MPAR)%PARNAME = 'TIMEDELAY'  ! time delay in runoff
    CASE(iopt_no_routing) ! no routing
     ! (no additional parameters when there is no time delay in runoff)
    CASE DEFAULT       ! check for errors
-    print *, "SMODL%iQ_TDH must be either iopt_rout_gamma or iopt_no_routing"
+    print *, "SMODL%iQ_TDH must be rout_gamma, rout_lognm or no_routing"
     STOP
   END SELECT
   ! ---------------------------------------------------------------------------------------

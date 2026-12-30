@@ -1,12 +1,14 @@
 ! Direct tests of the production hillslope-routing routines, Tasks 2.8a-c.
 program routing_reset_unit
+  use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_positive_inf, ieee_negative_inf
   use nrtype, only: wp, i4b
   use info_types, only: fuse_info
   use multiparam_types, only: PARADJ, PARDVD
   use multi_flux_types, only: FLUXES
   use multiroute_types, only: RUNOFF
-  use model_defn, only: SMODL
-  use model_defnames, only: iopt_rout_gamma, iopt_no_routing
+  use model_defn, only: SMODL, AMODL
+  use uniquemodl_module, only: uniquemodl
+  use model_defnames, only: iopt_rout_gamma, iopt_no_routing, iopt_rout_lognm, desc_int2str, desc_str2int
   use QTIMEDELAY_module, only: QTIMEDELAY
   use Q_OVERLAND_module, only: Q_OVERLAND
   implicit none
@@ -18,12 +20,18 @@ program routing_reset_unit
   real(wp), allocatable :: future(:,:,:), tail_a(:)
   real(wp) :: separate(6,3), multi(6,3), inputs(6,3)
   integer :: i, c, n_a, n_half
+  integer(i4b) :: nmod
   real(wp), parameter :: input_a(6)=[0._wp,1._wp,2._wp,0._wp,0._wp,45._wp]
   real(wp), parameter :: input_b(6)=[0._wp,0._wp,3._wp,0._wp,0._wp,20._wp]
   real(wp) :: a(6), again(6), b(6), bypass(6)
   integer(i4b) :: ierr
   integer :: checks=0, failures=0
   character(len=256) :: message
+
+  call uniquemodl(nmod)
+  call check('model catalogue size', nmod==9504 .and. nmod<=size(AMODL))
+  call check('preserve gamma and bypass IDs', all(AMODL(:6336)%iQ_TDH/=iopt_rout_lognm))
+  call check('append lognormal IDs', all(AMODL(6337:nmod)%iQ_TDH==iopt_rout_lognm))
 
   flux%OFLOW_1=0._wp; flux%OFLOW_2=0._wp
   flux%QINTF_1=0._wp; flux%QBASE_2=0._wp
@@ -122,6 +130,18 @@ program routing_reset_unit
   ! exhausting the horizon. Retain the existing 99.9% target, 99% minimum,
   ! 500-day horizon and ceiling-to-whole-bin policy.
   info%space%nx_local=1; info%space%ny_local=1
+  call check('lognormal decision round trip',desc_str2int('rout_lognm')==iopt_rout_lognm .and. &
+    desc_int2str(iopt_rout_lognm)=='rout_lognm')
+  call test_horizon('lognormal daily',2._wp,1._wp,11,iopt_rout_lognm)
+  call test_horizon('lognormal six-hourly',2._wp,0.25_wp,41,iopt_rout_lognm)
+  call test_horizon('lognormal one bin',0.01_wp,1._wp,1,iopt_rout_lognm)
+  call test_horizon('lognormal exhausted',120._wp,1._wp,500,iopt_rout_lognm)
+  call test_horizon('lognormal insufficient mass',200._wp,1._wp,0,iopt_rout_lognm)
+  call check_invalid_delay('zero',0._wp)
+  call check_invalid_delay('negative',-1._wp)
+  call check_invalid_delay('NaN',ieee_value(0._wp,ieee_quiet_nan))
+  call check_invalid_delay('+Inf',ieee_value(0._wp,ieee_positive_inf))
+  call check_invalid_delay('-Inf',ieee_value(0._wp,ieee_negative_inf))
   call test_horizon('one retained bin',0.01_wp,1._wp,1)
   call test_horizon('upper bound daily',5._wp,1._wp,21)
   call test_horizon('upper bound six-hourly',5._wp,0.25_wp,83)
@@ -137,6 +157,23 @@ program routing_reset_unit
   if (failures/=0) error stop 'routing checks failed'
 
 contains
+  subroutine check_invalid_delay(label,delay)
+    character(*), intent(in) :: label
+    real(wp), intent(in) :: delay
+    integer(i4b), parameter :: options(2)=[iopt_rout_gamma,iopt_rout_lognm]
+    integer :: k
+
+    par%TIMEDELAY=delay
+    do k=1,size(options)
+      SMODL%iQ_TDH=options(k)
+      call QTIMEDELAY(info,par,derived,future,ierr,message)
+      call check(desc_int2str(options(k))//' rejects '//label,ierr==100 .and. index(message,'TIMEDELAY')>0)
+    end do
+    SMODL%iQ_TDH=iopt_no_routing
+    call QTIMEDELAY(info,par,derived,future,ierr,message)
+    call check('bypass ignores '//label,ierr==0 .and. derived%FRAC_FUTURE(1)==1._wp)
+  end subroutine check_invalid_delay
+
   ! Independent closed form of the regularized gamma CDF for shape 5/2.
   ! This uses the half-integer recurrence, not the production GAMMP.
   real(wp) function gamma_cdf(t,delay) result(p)
@@ -146,7 +183,8 @@ contains
     p=erf(sqrt(x))-2._wp/sqrt(acos(-1._wp))*sqrt(x)*exp(-x)*(1._wp+2._wp*x/3._wp)
   end function gamma_cdf
 
-  subroutine test_horizon(label,delay,dt,expected_bins)
+  subroutine test_horizon(label,delay,dt,expected_bins,option)
+    integer(i4b), optional, intent(in) :: option
     character(len=*), intent(in) :: label
     real(wp), intent(in) :: delay,dt
     integer, intent(in) :: expected_bins ! 0 means insufficient mass; reject
@@ -155,13 +193,19 @@ contains
     real(wp), allocatable :: oracle(:)
     info%time%deltim_days=dt
     SMODL%iQ_TDH=iopt_rout_gamma
+    if (present(option)) SMODL%iQ_TDH=option
     par%TIMEDELAY=delay
     nmax=ceiling(500._wp/dt)
     allocate(oracle(nmax))
     prev=0._wp
     n=nmax
     do j=1,nmax
-      cdf=gamma_cdf(real(j,wp)*dt,delay)
+      if (SMODL%iQ_TDH==iopt_rout_lognm) then
+        ! Standardize relative to the median and evaluate via erf.
+        cdf=0.5_wp*(1._wp+erf(log(real(j,wp)*dt*sqrt(1.4_wp)/delay)/sqrt(2._wp*log(1.4_wp))))
+      else
+        cdf=gamma_cdf(real(j,wp)*dt,delay)
+      end if
       oracle(j)=max(0._wp,cdf-prev)
       prev=cdf
       if (cdf>=0.999_wp) then
@@ -192,7 +236,7 @@ contains
     call check(label//' normalized nonnegative fractions', &
                all(derived%FRAC_FUTURE(:n)>=0._wp) .and. &
                abs(sum(derived%FRAC_FUTURE(:n))-1._wp)<1.e-12_wp)
-    call check(label//' independent normalized gamma kernel', &
+    call check(label//' independent normalized kernel', &
                maxval(abs(derived%FRAC_FUTURE(:n)-oracle(:n)))<1.e-10_wp)
     ! A one-unit impulse followed by zeros must reproduce the complete
     ! independent kernel and empty the retained queue. Test the depth

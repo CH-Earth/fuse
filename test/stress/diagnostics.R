@@ -96,10 +96,10 @@ water_balance <- function(daily, theta, weights, elevation, implementation,
   change <- function(x) x[ix$after]-x[ix$before]
   # Independent route reconstruction from generated runoff DEPTHS; queue
   # starts empty and is not obtained from cumulative observed inflow-outflow.
-  require_that(routing %in% c("rout_gamma","no_routing"),"Unsupported routing")
-  if(routing=="rout_gamma") {
-    require_that(all(abs(dt-dt[1])<1e-10),"Gamma routing requires constant interval length")
-    kernel <- gamma_kernel(theta[["TIMEDELAY"]],implementation,dt[1])
+  require_that(routing %in% c("rout_gamma","rout_lognm","no_routing"),"Unsupported routing")
+  if(routing!="no_routing") {
+    require_that(all(abs(dt-dt[1])<1e-10),"Routing requires constant interval length")
+    kernel <- routing_kernel(theta[["TIMEDELAY"]],implementation,dt[1],routing)
   } else kernel <- list(weights=1,bins=1L,omitted_mass=0)
   route <- gamma_convolution(q,kernel$weights)
   queue <- route$storage_mm
@@ -231,18 +231,27 @@ read_native_solver <- function(file,cvodes=FALSE) {
 # subdaily timestep; the legacy convention is supported on daily intervals.
 # This is the lumped hillslope convolution, NOT mizuRoute/network routing.
 gamma_kernel <- function(delay, implementation, dt = 1) {
-  require_that(implementation %in% c("modern", "legacy"), "Unknown gamma convention")
+  routing_kernel(delay, implementation, dt, "rout_gamma")
+}
+
+routing_kernel <- function(delay, implementation, dt, routing) {
+  require_that(routing=="rout_gamma" || (routing=="rout_lognm" && implementation=="modern"),
+               "Unsupported routing convention")
+  require_that(implementation %in% c("modern", "legacy"), "Unknown routing convention")
   require_that(length(delay) == 1 && is.finite(delay) && delay > 0 &&
                  length(dt) == 1 && is.finite(dt) && dt > 0 &&
                  (implementation=="modern" || dt==1),
-               "Expected positive TIMEDELAY and supported gamma timestep")
-  cdf <- pgamma(seq_len(ceiling(500/dt)) * dt, shape = 2.5, rate = 2.5 / delay)
+               "Expected positive TIMEDELAY and supported routing timestep")
+  edges <- seq_len(ceiling(500/dt)) * dt
+  cdf <- if (routing=="rout_lognm")
+    plnorm(edges, meanlog=log(delay/sqrt(1.4)), sdlog=sqrt(log(1.4))) else
+    pgamma(edges, shape=2.5, rate=2.5/delay)
   masses <- pmax(0, diff(c(0, cdf)))
   stop_at <- if (implementation == "modern") which(cdf >= 0.999) else
     which(masses < .Machine$double.eps)
   n <- if (length(stop_at)) stop_at[1] else length(cdf)
   captured <- cdf[n]
-  require_that(captured >= 0.99, "Reference gamma kernel captures less than 99%")
+  require_that(captured >= 0.99, "Reference routing kernel captures less than 99%")
   retained <- masses[seq_len(n)]
   list(weights = retained / sum(retained), bins = n, omitted_mass = 1 - captured)
 }

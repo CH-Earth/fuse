@@ -46,7 +46,7 @@ run <- function(id,cfg,mode) {
     vals
   })
   snow <- !grepl("no_snowmod",cfg$tuple,fixed=TRUE)
-  routing <- if(grepl("no_routing",cfg$tuple,fixed=TRUE)) "no_routing" else "rout_gamma"
+  routing <- strsplit(cfg$tuple," +")[[1]][7]
   b <- water_balance(x,theta,bands$w,bands$z,"modern",snow=snow,routing=routing,keep_steps=TRUE)
   write.csv(b$summary,"water_balance.csv",row.names=FALSE)
   saveRDS(b$steps,"water_balance_steps.rds")
@@ -77,6 +77,11 @@ spec <- list(original=list(cfg=cases$anchor,mode=0L),
              original_no_snow=list(cfg=cases$pulse,mode=0L),
              differentiable_no_snow=list(cfg=cases$pulse,mode=1L))
 spec$differentiable$cfg$tuple <- sub("no_routing","rout_gamma",spec$differentiable$cfg$tuple,fixed=TRUE)
+for (id in c("original","differentiable")) {
+  model <- spec[[id]]
+  model$cfg$tuple <- sub("rout_gamma","rout_lognm",model$cfg$tuple,fixed=TRUE)
+  spec[[paste0(id,"_lognormal")]] <- model
+}
 rows <- lapply(names(spec),function(id) {
   row <- tryCatch(do.call(run,c(list(id=id),spec[[id]])),error=function(e)
     data.frame(test=id,status="FAIL",max_soil_mm=NA_real_,max_land_mm=NA_real_,

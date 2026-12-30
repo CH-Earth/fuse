@@ -52,6 +52,7 @@ INTEGER(I4B)                           :: ISW_QSURF   ! loop thru surface runoff
 INTEGER(I4B)                           :: ISW_QPERC   ! loop thru percolation
 INTEGER(I4B)                           :: ISW_ESOIL   ! loop thru evaporation
 INTEGER(I4B)                           :: ISW_QINTF   ! loop thru interflow
+INTEGER(I4B)                           :: routing_pass
 INTEGER(I4B)                           :: ISW_Q_TDH   ! loop thru time delay options
 INTEGER(I4B)                           :: ISW_SNOWM   ! loop thru snow model options
 INTEGER(I4B)                           :: ISW_INTRC   ! loop thru interception options
@@ -172,10 +173,13 @@ ENDIF
 ! (2) LOOP THROUGH MODEL COMPONENTS AND IDENTIFY AN INDEX FOR EACH DECISION (AND THE MODEL)
 ! ---------------------------------------------------------------------------------------
 ! loop through model options
-MODEL_OPTIONS: DO ISW_QBSAT=1,SIZE(LIST_QBSAT)
+! Append lognormal models after both existing QBSAT groups to preserve model IDs.
+MODEL_OPTIONS: DO routing_pass=1,2
+ DO ISW_QBSAT=1,SIZE(LIST_QBSAT)
 DO ISW_INTRC=1,SIZE(LIST_INTRC) ! (interception options)
  DO ISW_SNOWM=1,SIZE(LIST_SNOWM)  ! (snow model options)
-  DO ISW_Q_TDH=1,SIZE(LIST_Q_TDH)  ! (time delay options)
+  DO ISW_Q_TDH=1,SIZE(LIST_Q_TDH)
+   IF ((routing_pass == 2) .NEQV. (ISW_Q_TDH == 3)) CYCLE
    DO ISW_QINTF=1,SIZE(LIST_QINTF)  ! (interflow options)
     DO ISW_ESOIL=1,SIZE(LIST_ESOIL)  ! (evaporation options)
      DO ISW_QPERC=1,SIZE(LIST_QPERC)  ! (percolation options)
@@ -231,6 +235,7 @@ DO ISW_INTRC=1,SIZE(LIST_INTRC) ! (interception options)
   END DO  ! Q_TDH
  END DO  ! SNOWM
 END DO  ! INTRC
+ END DO ! QBSAT
 END DO MODEL_OPTIONS
 
 ! check that a model was identified

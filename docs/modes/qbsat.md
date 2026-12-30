@@ -36,7 +36,9 @@ BASERTE, retaining the reference depth, exponent and initial conditions.
 Rebuild positional parameter vectors from the new active parameter list.
 Keep the reference depth fixed if estimating the rate alone is the goal.
 The original model indices (1--4992) are retained for `topmodel_q`.
-The `direct_qbs` models occupy indices 4993--6336. Full model names
+For gamma and bypass routing, `direct_qbs` retains indices 4993--6336.
+Lognormal routing uses 6337--8832 for `topmodel_q` and 8833--9504
+for `direct_qbs`. Full model names
 include `_QBSAT-1` or `_QBSAT-2`. Use distinct experiment directories for the two cases.
 
 Run `bash test/regression/qbsat.sh` with gfortran for a standalone test.

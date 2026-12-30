@@ -29,6 +29,7 @@ contains
   USE model_defnames
   
   ! recipes
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   USE nr, ONLY : gammp                                  ! interface for the incomplete gamma function
   
   IMPLICIT NONE
@@ -44,8 +45,11 @@ contains
   
   ! locals
   INTEGER(I4B)                          :: NTDH        ! maximum number of future time steps
-  REAL(WP)                              :: ALPHA       ! shape parameter
-  REAL(WP)                              :: ALAMB       ! scale parameter
+  ! Both distributions have arithmetic mean TIMEDELAY and CV = 1/sqrt(ALPHA).
+  real(wp), parameter :: ALPHA = 2.5_wp                    ! gamma shape
+  real(wp), parameter :: sigma2 = log(1._wp + 1._wp/ALPHA) ! lognormal log variance
+  real(wp) :: ALAMB                                        ! gamma rate
+  real(wp) :: meanlog                                      ! lognormal log mean
   INTEGER(I4B)                          :: JTIM        ! (loop through future time steps)
   REAL(WP)                              :: TFUTURE     ! future time (units of days)
   REAL(WP)                              :: CUMPROB     ! cumulative probability at JTIM
@@ -78,10 +82,25 @@ contains
   
   SELECT CASE(SMODL%iQ_TDH)
   
-    CASE (iopt_rout_gamma) ! use a Gamma distribution with shape parameter = 2.5
+    CASE (iopt_rout_gamma, iopt_rout_lognm)
     
-      ALPHA = 2.5_WP                                             ! shape parameter
-      ALAMB = ALPHA/MPARAM%TIMEDELAY                             ! scale parameter
+      ! Check finiteness separately to avoid comparing NaN when traps are enabled.
+      if (.not. ieee_is_finite(MPARAM%TIMEDELAY)) then
+        message = trim(message)//'TIMEDELAY must be finite'
+        ierr = 100
+        return
+      end if
+      if (MPARAM%TIMEDELAY <= 0._wp) then
+        message = trim(message)//'TIMEDELAY must be positive'
+        ierr = 100
+        return
+      end if
+
+      if (SMODL%iQ_TDH == iopt_rout_lognm) then
+        meanlog = log(MPARAM%TIMEDELAY) - 0.5_wp*sigma2
+      else
+        ALAMB = ALPHA/MPARAM%TIMEDELAY
+      end if
       NTDH  = SIZE(DPARAM%FRAC_FUTURE)                           ! maximum number of future time steps
       
       PSAVE = 0._wp
@@ -89,7 +108,11 @@ contains
       do JTIM = 1, NTDH
      
         TFUTURE = real(JTIM,wp) * info%time%deltim_days
-        CUMPROB = GAMMP(ALPHA, ALAMB*TFUTURE)
+        if (SMODL%iQ_TDH == iopt_rout_lognm) then
+          CUMPROB = 0.5_wp*erfc((meanlog-log(TFUTURE))/sqrt(2._wp*sigma2))
+        else
+          CUMPROB = GAMMP(ALPHA, ALAMB*TFUTURE)
+        end if
      
         DPARAM%FRAC_FUTURE(JTIM) = max(0._wp, CUMPROB - PSAVE)
         PSAVE = CUMPROB
@@ -120,7 +143,7 @@ contains
       DPARAM%FRAC_FUTURE(2:NTDH) = 0._WP
    
     CASE DEFAULT       ! check for nerrors
-      message=trim(message)//"SMODL%iQ_TDH must be either iopt_rout_gamma or iopt_no_routing"
+      message=trim(message)//"SMODL%iQ_TDH must be rout_gamma, rout_lognm or no_routing"
       ierr=100; return
   
   END SELECT
